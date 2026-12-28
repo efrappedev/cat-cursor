@@ -105,7 +105,7 @@ float4 shade(float2 at) {
             if (part == 2 && f > .3 && uu < .25) m = 0;
             if (part == 7) m = 0;
         }
-        if (u.p3.w >= 2) {
+        [branch] if (u.p3.w >= 2) {
             m = 0;
             if (part == 7) m = 1;
             if (part == 5) m = smoothstep(.34, .48, T);
@@ -200,17 +200,17 @@ float4 shade(float2 at) {
 
     // A dog's mouth: lips along the snout and a jaw hinged at the back, placed in space so it is right from every side.
     // Painted over everything, so the chest can never cut the tongue.
-    if (u.p3.w >= 2 && vF.z > -.2 && length(p - u.headC.xy) < u.headC.w * 2.4) {
+    [branch] if (u.p3.w >= 2 && vF.z > -.2 && length(p - u.headC.xy) < u.headC.w * 2.4) {
         float2 q = (p - u.headC.xy) / u.headC.w; float fa = aa / u.headC.w, k = min(1.0, u.p2.x), hang = u.p3.w - 2;
         float3 dark = float3(.12, .08, .09), pink = float3(.95, .50, .58), rose = float3(.80, .34, .43);
         #define AT(f, s, h) ((f) * vF.xy + (s) * vL.xy + (h) * vU.xy)
         float2 F = AT(1.42, 0, -.50), J = AT(1.28 - .22 * k, 0, -.60 - .50 * k), under = AT(1.50, 0, -.34);
         float hole = 1e3, jaw = 1e3, lip = seg(q, under, F) - .014;
-        [unroll] for (int sd = -1; sd <= 1; sd += 2) {
+        [loop] for (int sd = -1; sd <= 1; sd += 2) {
             float seen = smoothstep(-.25, .30, vF.z * .5 + sd * vL.z * .87);     // the far cheek hides behind the snout
             float side = sd * .32 * seen, back = lerp(1.38, .92, seen);
             float2 C = AT(back, side, -.43), B = AT(lerp(1.42, 1.22, seen), side * 1.05, -.64), M = AT(lerp(1.26, 1.10, seen) - .14 * k, side * 1.05, -.68 - .46 * k), a = F, b = J;
-            [unroll] for (int n4 = 1; n4 <= 4; n4++) {                             // upper lip and jaw are curves that meet at the corner
+            [loop] for (int n4 = 1; n4 <= 4; n4++) {                             // upper lip and jaw are curves that meet at the corner
                 float t = n4 / 4.0; float2 c = lerp(lerp(F, B, t), lerp(B, C, t), t), d = lerp(lerp(J, M, t), lerp(M, C, t), t);
                 hole = min(hole, min(tri(q, a, b, d), tri(q, a, d, c))); jaw = min(jaw, seg(q, b, d) - lerp(.085, .03, t)); lip = min(lip, seg(q, a, c) - .014);
                 a = c; b = d;
@@ -245,5 +245,7 @@ float4 shade(float2 at) {
 float4 fs(float4 pos : SV_Position) : SV_Target {
     float4 c = shade(pos.xy); float3 e = fwidth(c.rgb);
     if (max(e.x, max(e.y, e.z)) < .06) return c;
-    return (shade(pos.xy + float2(-.125, -.375)) + shade(pos.xy + float2(.375, -.125)) + shade(pos.xy + float2(-.375, .125)) + shade(pos.xy + float2(.125, .375))) * .25;
+    float4 sum = 0; float2 o = float2(-.125, -.375);
+    [loop] for (int i = 0; i < 4; i++) { sum += shade(pos.xy + o); o = float2(-o.y, o.x); }      // the same four samples, each a quarter turn on
+    return sum * .25;
 }
