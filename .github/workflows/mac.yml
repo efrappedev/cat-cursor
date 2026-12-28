@@ -1,5 +1,6 @@
 name: Mac app
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths: ['Sources/**', 'Sounds/**', 'Languages/**', 'build.sh', '.github/workflows/mac.yml']
@@ -10,13 +11,10 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15-intel, name: mac, extra: false }
-          # The same app on Apple Silicon. GitHub often has no such Mac free, so this one doesn't turn the run red: look at its own mark.
-          - { os: macos-15, name: mac-silicon-check, extra: true }
-    name: ${{ matrix.name }}
-    continue-on-error: ${{ matrix.extra }}
+      max-parallel: 3
+      # GitHub often has no Mac free and gives up on a job without starting it, so several are asked. Each makes the same app, for Intel and Apple Silicon.
+      matrix: { try: [1, 2, 3], os: [macos-15-intel, macos-15, macos-26] }
+    continue-on-error: true      # the last job decides
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -48,9 +46,29 @@ jobs:
           pgrep -x CatCursor || { echo "::error::It closed by itself"; exit 1; }
           pkill -x CatCursor
       - uses: actions/upload-artifact@v4
-        if: always()
+        continue-on-error: true      # another Mac may be sending the same app
         with:
-          name: ${{ matrix.name }}
+          name: mac
+          overwrite: true
           path: |
             build/Cat-Cursor.zip
             shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-${{ matrix.os }}-${{ matrix.try }}
+          path: shots
+  ready:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: { actions: read }
+    steps:
+      - name: Is the app there, and did no Mac find a problem?
+        env: { GH_TOKEN: '${{ github.token }}', RUN: 'repos/${{ github.repository }}/actions/runs/${{ github.run_id }}' }
+        run: |
+          names=$(gh api "$RUN/artifacts?per_page=100" --jq '.artifacts[].name')
+          grep -qx mac <<< "$names" || { echo "::error::No Mac was free or none finished. Run it again."; exit 1; }
+          # Steps are only there when a Mac really took the job.
+          bad=$(gh api "$RUN/jobs?per_page=100" --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure")) | .name')
+          [ -z "$bad" ] || { echo "::error::Problems on: $bad"; exit 1; }
