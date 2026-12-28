@@ -25,7 +25,7 @@ There is nothing else to install. The cat's icon sits next to the clock, and Con
 
 ## The husky (this fork, Windows)
 
-This fork adds a **Husky** at the end of the **Styles** row. It pants, barks twice, tilts its head when you leave the mouse alone, scratches its ear, wags its hips when it is happy and shakes itself after a nap. Like any other character it can wear the Santa hat, a collar or a bow. The app is built as **Cat Cursor Husky.exe**: open the latest run under **Actions > Windows app** and download **windows** at the bottom.
+This fork adds a **Husky** at the end of the **Styles** row. It pants, barks with the voices of three real dogs ([credits](Sounds/CREDITS.md)), tilts its head when you leave the mouse alone, scratches its ear, howls when you turn the volume all the way up, plays dead when you scroll, digs when you click the wheel and the ball is put away, sniffs its way along when you move slowly, wags its hips when it is happy and shakes itself after a nap. **Throw the ball** (in the tray menu or the app, or drag the ball and let go) and it runs after it, picks it up and brings it to your pointer. While the ball is out, clicking the wheel sends it to fetch the ball from wherever it lies. When it gets sleepy it yawns, runs in its dreams, and if nobody comes for 20 seconds it wakes up, throws a tantrum and goes back to sleep until you move the mouse. Left alone with **Surprise me** on, it picks up a **ball** or chews a **bone**; both belong to the husky alone, and the other characters keep their own toys. Like any other character it can wear the Santa hat, a collar or a bow. The app is built as **Cat Cursor Husky.exe**: open the latest run under **Actions > Windows app** and download **windows** at the bottom.
 
 ## Turning it off
 

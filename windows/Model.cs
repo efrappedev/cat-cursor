@@ -37,6 +37,7 @@ sealed class Model
     volatile Style now = Style.Builtins[0];
     public Style Current => now;                    // the cat's thread reads this, so a style is replaced, never changed in place
     public event Action Changed;                    // the style, or the list of styles
+    public Action ThrowBall;                        // set by the tray, which knows the screen
     public event Action Toggled, Spoke;             // Spoke: another language was chosen
     Timer saving;
 
@@ -78,7 +79,7 @@ sealed class Model
     public void UsePicture(string file) { string n = NewId() + Path.GetExtension(file); File.Copy(file, Path.Combine(Store.Folder, n)); Edit(s => { s.animal = Animal.picture; s.imageFile = n; }); }
 
     public void Toggle(bool on) { if (set.enabled == on) return; set.enabled = on; SaveSoon(); Toggled?.Invoke(); }
-    public void Sound(Act a) { if (set.sounds) Sounds.Play(a, now.animal, set.soundVolume); }
+    public void Sound(Act a) { if (set.sounds) Sounds.Play(a, now.animal, set.soundVolume, now.IsHusky); }
 
     public void SaveSoon() { if (saving == null) saving = new Timer(_ => Save()); saving.Change(400, Timeout.Infinite); }
     public void Save()

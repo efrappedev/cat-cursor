@@ -22,7 +22,7 @@ static class Effects
     }
     static readonly System.Collections.Generic.Dictionary<string, FontFamily> fonts = new System.Collections.Generic.Dictionary<string, FontFamily>();
 
-    public static bool Active(Animator a) => a.toyShow > 0.02f || a.act == Act.leftPaw || a.act == Act.rightPaw || a.act == Act.bothPaws || a.act == Act.sleep || a.act == Act.meow || a.act == Act.purr || a.act == Act.fall;
+    public static bool Active(Animator a) => a.toyShow > 0.02f || a.act == Act.leftPaw || a.act == Act.rightPaw || a.act == Act.bothPaws || a.act == Act.sleep || a.act == Act.meow || a.act == Act.howl || a.act == Act.dig || a.act == Act.tantrum || a.act == Act.purr || a.act == Act.fall;
 
     /// Sets up `g` so that canvas units, y up, land on the picture.
     public static void Setup(Graphics g, int h, float scale, float ox = 0, float oy = 0)
@@ -52,6 +52,7 @@ static class Effects
                 }
                 break;
             }
+            case Act.dig: Dirt(g, a); break;
             case Act.sleep when t > 1.2f:
                 for (int i = 0; i < 3; i++)
                 {
@@ -59,17 +60,18 @@ static class Effects
                     Text(g, "Z", hx + 12 + 17 * k + Sin(k * 7) * 2, top + 2 + 36 * k, 9 + 9 * k, Grey(0.15, Math.Min(1, k * 6) * (1 - k)), White, 0.15f);
                 }
                 break;
-            case Act.meow:
+            case Act.meow: case Act.howl: case Act.tantrum:
             {
-                float pop = Math.Min(1, t / 0.13f), fade = Math.Max(0, (t - 0.88f) / 0.22f), size = (0.62f + 0.5f * a.loudness) * (pop < 1 ? pop * 1.12f : 1) * (1 - fade * 0.35f), al = 1 - fade;
+                bool meow = a.act == Act.meow; string says = meow ? s.Says : Lang.L(a.act == Act.howl ? "word.howl" : "word.tantrum"); float t0 = meow ? t : t - 0.3f; if (t0 <= 0) break;
+                float pop = Math.Min(1, t0 / 0.13f), fade = Math.Max(0, (t - (meow ? 0.88f : 3.3f)) / 0.22f), size = (0.62f + 0.5f * a.loudness) * (pop < 1 ? pop * 1.12f : 1) * (1 - fade * 0.35f), al = 1 - fade;
                 if (size <= 0.05f) break;
-                float left = Math.Cos(a.heading) > 0.2 ? 1 : -1, w = Math.Max(60, Width(s.Says, 23) + 28), half = w / 2 * size;
+                float left = Math.Cos(a.heading) > 0.2 ? 1 : -1, w = Math.Max(60, Width(says, 23) + 28), half = w / 2 * size;
                 float x = Math.Min(Math.Max(hx + left * 26, half + 4), Rig.CanvasW - half - 4), y = Math.Min(top + 24, Rig.CanvasH - 21);
                 var st = g.Save(); g.TranslateTransform(x, y); g.ScaleTransform(size, size);
                 foreach (var (dx, dy, r) in new[] { (-left * 14, -24f, 4.2f), (-left * 18, -32f, 2.6f) }) Oval(g, new RectangleF(dx - r, dy - r * 0.85f, 2 * r, 1.7f * r), 2, al);
                 g.RotateTransform((Sin(t * 18) * 0.02f + 0.02f) * 57.3f);
                 Oval(g, new RectangleF(-w / 2, -17, w, 34), 3, al);
-                Text(g, s.Says, 0, 0, 23, Grey(0.04, al), null, 0.03f); g.Restore(st);
+                Text(g, says, 0, 0, 23, Grey(0.04, al), null, 0.03f); g.Restore(st);
                 break;
             }
             case Act.purr:
@@ -79,6 +81,7 @@ static class Effects
                     float k = t / 1.5f - i * 0.16f; if (k <= 0 || k >= 1) continue;
                     Heart(g, hx + (i % 2 == 0 ? 1 : -1) * (17 + i * 4) + Sin(k * 8) * 2, top - 8 + 34 * k, 5.5f + i % 3 * 1.6f, Fade(accent, 1 - k * k), Fade(White, 1 - k * k));
                 }
+                if (a.husky) break;     // no purring, so nothing hums
                 float v = Sin(t * 45);
                 foreach (int side in new[] { -1, 1 }) for (int i = 0; i < 2; i++)
                     {
@@ -101,6 +104,31 @@ static class Effects
             var col = Style.Rgb(cols[i % 8]); var pts = f.bones[i].Select(p => new PointF(p.x, p.y)).ToArray();
             Line(g, pts, col, 1.3f, null);
             using (var p = new Pen(col, 0.7f)) foreach (var q in pts) { g.FillEllipse(Brushes.White, q.X - 1.5f, q.Y - 1.5f, 3, 3); g.DrawEllipse(p, q.X - 1.5f, q.Y - 1.5f, 3, 3); }
+        }
+    }
+
+    /// Earth flying out between the hind legs, and the hole it comes from.
+    static void Dirt(Graphics g, Animator a)
+    {
+        float t = a.t, h = a.heading; const float life = 0.62f;
+        PointF On(float x, float y, float z) => new PointF(120 + x * Cos(h) - y * Sin(h), 58 + (x * Sin(h) + y * Cos(h)) * 0.42f + z * 0.9075f);
+        float hole = M.smooth((t - Animator.DigFrom) / 0.3f) * (1 - M.smooth((t - 1.28f) / 0.2f));         foreach (var (x, y, r, c) in new[] { (43f, 0f, 9f, "5A3C29"), (40f, 9f, 5.5f, "734F36"), (40f, -9f, 5.5f, "734F36"), (46f, 5f, 4f, "8A6243"), (46f, -6f, 4.5f, "8A6243") })      // a little heap that the paws reach into
+        {
+            var p = On(x, y, 0); float w = r * hole; if (w < 0.3f) continue;
+            using (var b = new SolidBrush(Style.Rgb(c))) g.FillEllipse(b, p.X - w, p.Y - w * 0.45f, 2 * w, w * 0.95f);
+        }
+        int last = (int)Math.Floor(t * Animator.Strokes * 2);
+        for (int n = Math.Max(1, last - 6); n <= last; n++)        // every stroke throws a handful, always the same two kinds, so digging can go on without a seam
+        {
+            float age = t - n / (Animator.Strokes * 2); if (n / (Animator.Strokes * 2) > Animator.DigTo || age >= life) continue;
+            int side = n % 2 == 0 ? 1 : -1;
+            for (int i = 0; i < 6; i++)
+            {
+                float r = M.frac((n % 4) * 0.37f + i * 0.618f), v = 60 + 80 * r, up = 140 + 75 * M.frac(r * 7.3f), x = -12 - v * age, y = side * (13 + (15 + 50 * M.frac(r * 3.7f)) * age), z = 4 + up * age - 330 * age * age; if (z < 0) z = 0;
+                var p = On(x, y, z); float w = (1.2f + 1.9f * M.frac(r * 5.1f)) * (1 - 0.3f * age / life); double al = Math.Min(1, (life - age) / 0.15);
+                using (var o = new SolidBrush(Fade(White, 0.6 * al))) g.FillEllipse(o, p.X - w - 0.6f, p.Y - w - 0.6f, 2 * w + 1.2f, 2 * w + 1.2f);
+                using (var b = new SolidBrush(Fade(Style.Rgb(i % 3 == 0 ? "8A6243" : i % 3 == 1 ? "5A3C29" : "734F36"), al))) g.FillEllipse(b, p.X - w, p.Y - w, 2 * w, 2 * w);
+            }
         }
     }
 

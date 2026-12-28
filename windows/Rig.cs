@@ -64,11 +64,17 @@ sealed class Rig
         V3 wa = World(a), wb = World(b); V2 ga = Ground(wa), gb = Ground(wb);
         o.prims.Add(new Prim { a = new V4(Proj(wa), ra), b = new V4(Proj(wb), rb), sh = new V4(ga.x, ga.y, gb.x, gb.y), up = new V4(ViewDir(up ?? new V3(0, 0, 1)), k), info = new V4((float)part, t0, t1, side) });
     }
-    void Leg(V3 root, V3 paw, bool front)
+    void Leg(V3 root, V3 paw, bool front, bool dog = false)
     {
         var knee = V3.Mix(root, paw, 0.52f) + new V3(front ? -2 : 4, 0, 0); var foot = paw + new V3(3.2f, 0, 0);
-        Add(root, front ? 8 : 9.4f, knee, 6.7f, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f);
-        Add(knee, 6.7f, paw, 6, front ? Part.forelow : Part.hindlow, 4, t0: 0.5f);
+        float up = 0;
+        if (dog && !front && !rolling)      // a hind leg brought up to the ear folds: the knee goes out and up, the shin comes back to the head
+        {
+            up = clamp01((paw.z - 14) / 22); float side = root.y > pose.hip.y ? 1 : -1;
+            knee = V3.Mix(knee, root + new V3(3, side * 23, 10), up); foot = V3.Mix(foot, paw + new V3(1, side * -2.5f, 2.5f), up);
+        }
+        Add(root, front ? 8 : 9.4f + 2 * up, knee, 6.7f + 0.8f * up, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f, side: up);
+        Add(knee, 6.7f + 0.8f * up, paw, 6 - 0.8f * up, front ? Part.forelow : Part.hindlow, 4 - 2 * up, t0: 0.5f, side: up);
         Add(paw, 6.2f, foot, 6, Part.paw, 2);
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
@@ -122,7 +128,7 @@ sealed class Rig
         }
 
         Leg(pose.chest + new V3(0, 6, -3), pose.fl, true); Leg(pose.chest + new V3(0, -6, -3), pose.fr, true);
-        Leg(pose.hip + new V3(-1, 7, -3), pose.hl, false); Leg(pose.hip + new V3(-1, -7, -3), pose.hr, false);
+        Leg(pose.hip + new V3(-1, 7, -3), pose.hl, false, husky); Leg(pose.hip + new V3(-1, -7, -3), pose.hr, false, husky);
 
         // Tail
         var tp = pose.hip + pose.tailBase; float el = pose.tailUp, sd = pose.tailSide;
@@ -134,7 +140,7 @@ sealed class Rig
         }
         else
         {
-            const int n = 18; float seg = 60 * s.tail * (1 - pose.tuck * 0.55f) / n;
+            const int n = 18; float seg = 60 * s.tail * (husky ? 0.70f : 1) * (1 - pose.tuck * 0.55f) / n;
             float Rad(float t) => 5.2f - 2.2f * t + (s.fluff - 1) * 4.2f * sin(PI * min(1, 0.12f + t * 0.86f)) + (t == 0 ? 0.8f : 0);
             for (int i = 0; i < n; i++)
             {

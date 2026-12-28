@@ -54,12 +54,14 @@ sealed class Studio : Window
   </Style>
 </ResourceDictionary>");
 
-    readonly Model model; readonly Animator anim = new Animator(); Act act = Act.idle; bool bones, filling; int tab;
+    readonly Model model; readonly Animator anim = new Animator(); Act act = Act.idle; bool bones, filling, kind; int tab;
     readonly Image stage = new Image { Stretch = Stretch.Fill }, badge = new Image { Width = 36, Height = 36, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel side = new StackPanel { Margin = new Thickness(14) }, gallery = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 20, 14) };
     readonly ScrollViewer shelf = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, panel = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly PlaySwitch power; readonly Button bone, delete; readonly Button[] tabs = new Button[Tabs.Length]; readonly Border card; readonly Popup talk = new Popup { StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade, Placement = PlacementMode.Bottom }; DateTime hushed; readonly List<Button> looks = new List<Button>();
     static readonly string[,] Names = { { "edit.coat", "coat" }, { "edit.face", "pupilSize" }, { "edit.shape", "ears" }, { "edit.extras", "extras" }, { "edit.sticker", "edge" }, { "tab.cursor", "size" } }; static readonly int[] Tabs = { 0, 1, 2, 3, 4, 5 };
+    readonly Button dead, toss;       // only for the husky
+    static readonly Act[] Dogs = { Act.scratch, Act.howl, Act.dig, Act.sniff, Act.yawn, Act.tantrum }, Others = { Act.purr, Act.roll, Act.bothPaws };
     readonly Dictionary<Act, Button> moves = new Dictionary<Act, Button>();
     WriteableBitmap frame; Surface canvas; TimeSpan last; string shown = "", listed = "", form = ""; Button globe; readonly DispatcherTimer sign = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.3) }; readonly TextBlock turn; readonly List<Button> pills = new List<Button>(); readonly List<Action> words = new List<Action>();
 
@@ -93,6 +95,7 @@ sealed class Studio : Window
         var top = new Grid { Height = 326 }; top.Children.Add(view); top.Children.Add(corner);
         var wrap = new Rows { Margin = new Thickness(0, 12, 0, 0) };
         foreach (Act a in Enum.GetValues(typeof(Act))) { var b = Pill("move." + a, () => { Play(a); model.Sound(a); }); b.Margin = new Thickness(3); moves[a] = b; wrap.Children.Add(b); }
+        dead = Pill("move.playDead", () => { Play(Act.roll); model.Sound(Act.roll); }); toss = Pill("menu.ballThrow", () => model.ThrowBall?.Invoke()); foreach (var b in new[] { dead, toss }) { b.Margin = new Thickness(3); wrap.Children.Add(b); }
         var left = new StackPanel(); left.Children.Add(top); left.Children.Add(wrap);
 
         // Style and cursor settings
@@ -179,12 +182,12 @@ sealed class Studio : Window
         var d = new Microsoft.Win32.SaveFileDialog { FileName = "my-language.json", Filter = "JSON|*.json" }; if (d.ShowDialog(this) != true) return;
         Try(() => { System.IO.File.WriteAllText(d.FileName, Lang.Template()); System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + d.FileName + "\""); Tell(L("language.created")); });
     }
-    void Play(Act a) { act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy); anim.play(a, true); }
+    void Play(Act a) { act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy).For(model.Current.IsHusky); anim.play(a, true); }
     /// The chosen design colours the whole window.
     void Colours()
     {
         Background = Page; turn.Foreground = Soft;
-        foreach (var p in pills) { bool on = p == moves[act] || bones && p == bone; p.Background = on ? Gold : Card; p.Foreground = on ? Ink : Dark; }
+        foreach (var p in pills) { bool on = p == (act == Act.roll && kind ? dead : moves[act]) || bones && p == bone; p.Background = on ? Gold : Card; p.Foreground = on ? Ink : Dark; }
     }
     void Tab(int i) { tab = i; form = ""; Fill(); panel.ScrollToTop(); }
 
@@ -222,6 +225,8 @@ sealed class Studio : Window
         var s = model.Current; power.IsChecked = model.set.enabled; power.Words.Text = L(model.set.enabled ? "state.on" : "state.off"); power.Redraw();
         foreach (var b in looks) { bool on = (string)b.Tag == "yarn" == Toy.Yarn(model); var f = (Border)b.Content; f.Background = on ? Brushes.White : Brushes.Transparent; f.Child.InvalidateVisual(); AutomationProperties.SetName(b, L("look.title") + ": " + L("look." + b.Tag)); AutomationProperties.SetItemStatus(b, on ? L("state.on") : ""); }
         delete.Visibility = s.IsBuiltin ? Visibility.Collapsed : Visibility.Visible; bone.IsEnabled = s.animal != Animal.picture;
+        foreach (var a in Others) moves[a].Visibility = s.IsHusky ? Visibility.Collapsed : Visibility.Visible; foreach (var b in Dogs.Select(a => moves[a]).Concat(new[] { dead, toss })) b.Visibility = s.IsHusky ? Visibility.Visible : Visibility.Collapsed;      // a dog has its own moves
+        if (kind != s.IsHusky) { kind = s.IsHusky; anim.husky = kind; if (act == Act.play || Dogs.Contains(act) || Others.Contains(act)) Play(Act.idle); }
         Colours(); string face = s.Key + model.set.look; if (shown != face) { shown = face; badge.Source = Source(Still.Badge(s, 72)); sign.Stop(); sign.Start(); }
         var list = model.custom.AsEnumerable().Reverse().Concat(Skin.Builtins).ToList(); string now = model.set.look + s.id + string.Join("\n", list.Select(x => x.Key));
         if (listed != now)
@@ -251,7 +256,7 @@ sealed class Studio : Window
         var s = model.Current;
         bool pic = s.animal == Animal.picture; int open = pic && tab > 0 && tab < 4 ? 0 : tab; card.Background = Toy.B(Toy.Card(model));
         for (int i = 0; i < tabs.Length; i++) { var b = (Border)tabs[i].Content; b.Background = Toy.B(i == open ? Toy.Accent(model) : Toy.Card(model)); b.Child.InvalidateVisual(); tabs[i].Visibility = pic && i > 0 && i < 4 ? Visibility.Collapsed : Visibility.Visible; AutomationProperties.SetName(tabs[i], L(Names[i, 0])); AutomationProperties.SetItemStatus(tabs[i], i == open ? L("state.on") : ""); }
-        string need = open == 5 ? "cursor " + model.set.look : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none}";
+        string need = open == 5 ? $"cursor {model.set.look} {s.IsHusky}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none}";
         if (need != form)
         {
             string was = Keyboard.FocusedElement is FrameworkElement k && side.IsAncestorOf(k) ? AutomationProperties.GetName(k) : ""; form = need; side.Children.Clear(); updates.Clear();
@@ -381,19 +386,20 @@ sealed class Studio : Window
         vol = Level(L("cursor.volume"), "volume", 0.05, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); }); vol.IsEnabled = c.sounds; Line();
         Check(L("cursor.login"), () => model.AtLogin, v => { try { model.AtLogin = v; } catch (Exception e) when (e is UnauthorizedAccessException || e is System.Security.SecurityException) { System.Windows.MessageBox.Show(this, L("cursor.loginRefused", "reason", e.Message), "Cat Cursor"); } Fill(); }); Line();
         Head(L("cursor.reactsTitle"));
-        Note(string.Join("\n", new[] { "click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone" }.Select(k => L("reacts." + k))));
+        Note(string.Join("\n", new[] { "click", "drag", "wheel", "slow", "scroll", "volume", "gentle", "hard", "opening", "alone" }.Where(k => model.Current.IsHusky || k != "wheel" && k != "slow").Select(k => L("reacts." + k + (model.Current.IsHusky && k != "click" && k != "drag" && k != "hard" && k != "opening" ? "Dog" : "")))));
         Note(L("cursor.shortcut", "keys", "Ctrl + Alt + Shift + C"));
     }
 
     void ToyTiles()
     {
-        var grid = new UniformGrid { Columns = 3 };
+        var grid = new UniformGrid { Columns = 3 }; bool husky = model.Current.IsHusky;
         foreach (Plaything k in Enum.GetValues(typeof(Plaything)))
         {
-            string name = L("toy." + k); var l = new TextBlock { Text = name, FontSize = 10.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap }; var p = new StackPanel(); p.Children.Add(new Image { Source = Source(Toys.Picture(k, 92)), Width = 46, Height = 46 }); p.Children.Add(l);
+            if (!k.Fits(husky)) continue;
+            string name = L("toy." + k); var l = new TextBlock { Text = name, FontSize = 10.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap }; var p = new StackPanel(); p.Children.Add(new Image { Source = Source(Toys.Picture(k, 92, husky)), Width = 46, Height = 46 }); p.Children.Add(l);
             var f = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(3, 4, 3, 5), Child = p }; var b = Bare(f, () => { model.set.toy = k.ToString(); model.SaveSoon(); if (k != Plaything.none) Play(Act.play); Fill(); });     // show it at once
             b.Tag = "tile"; b.Margin = new Thickness(0, 0, 6, 6); AutomationProperties.SetName(b, L("toy.title") + ": " + name); grid.Children.Add(b);
-            updates.Add(s => { bool on = Toys.Read(model.set.toy) == k; f.Background = Toy.B(on ? Toy.Accent(model) : Toy.Tile(model)); l.Foreground = on ? Ink : Dark; l.FontWeight = on ? FontWeights.Bold : FontWeights.Normal; AutomationProperties.SetItemStatus(b, on ? L("state.on") : ""); });
+            updates.Add(s => { bool on = Toys.Read(model.set.toy).For(husky) == k; f.Background = Toy.B(on ? Toy.Accent(model) : Toy.Tile(model)); l.Foreground = on ? Ink : Dark; l.FontWeight = on ? FontWeights.Bold : FontWeights.Normal; AutomationProperties.SetItemStatus(b, on ? L("state.on") : ""); });
         }
         Row(L("toy.title"), grid); grid.Margin = new Thickness(0, 0, -6, 6); Note(L("toy.note"));
     }

@@ -30,7 +30,7 @@ float4 shade(float2 at) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
     int n = int(u.view.z);
-    float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
+    float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4, du = 1e3, lifted = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1), sky = float3(0, 1, 0), tip = 0;
     [loop] for (int i = 0; i < n; i++) {
         Prim q = pr[i];
@@ -49,6 +49,7 @@ float4 shade(float2 at) {
         if (part == 9) tip = q.b.xyz;
         if (part == 2) { if (d < dh) { dh = d; headZ = z; } }
         if ((part == 4 || part == 6) && d > 0 && d < dl) { dl = d; legZ = z; }
+        if ((part == 5 || part == 6) && q.info.w > .5 && d < du) { du = d; lifted = z + 4; }
         if (part == 8) { if (q.info.w > 0) dEar = min(dEar, d); else dEar2 = min(dEar2, d); }
         // The shadow lies on the ground, so it is as squashed as the ground is.
         float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
@@ -108,12 +109,14 @@ float4 shade(float2 at) {
         [branch] if (u.p3.w >= 2) {
             m = 0;
             if (part == 7) m = 1;
+            float raised = part == 5 || part == 6 ? w.info.w : 0;                   // a leg up at the ear shows its grey thigh and shin
             if (part == 5) m = smoothstep(.34, .48, T);
-            if (part == 6) m = 1;
+            if (part == 6) m = lerp(1.0, smoothstep(.80, .88, T), raised);
             if (part == 9) m = 1 - smoothstep(16.0, 19.0, length(at3 - tip));
-            if (part == 0 || part == 1 || part == 3 || part == 4) {                 // chest and front legs: one shape in space, so no seams
+            if (part == 0 || part == 1 || part == 3 || part == 4 || part == 5) {                 // chest and front legs: one shape in space, so no seams
                 float3 rel = (at3 - pr[0].b.xyz) / 13;
-                m = smoothstep(.25, .55, dot(rel, float3(u.headF.w, u.headL.w, u.headU.w)) - dot(rel, sky) * (dot(rel, sky) > 0 ? .22 : .45));
+                m = max(m, smoothstep(.25, .55, dot(rel, float3(u.headF.w, u.headL.w, u.headU.w)) - dot(rel, sky) * (dot(rel, sky) > 0 ? .22 : .45)));
+                if (part == 5) m *= 1 - raised;
             }
             if (part == 12) m = 1;
             if (part == 2) {                                                        // mask, all the way under the chin
@@ -145,6 +148,7 @@ float4 shade(float2 at) {
     // Soft crease where the head or a leg overlaps the body
     if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = lerp(col, crease, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
     if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = lerp(col, crease, cover(abs(dl - .4) - .25, aa) * .55);
+    if (u.p3.w >= 2 && part < 8 && !isHead && lifted > best && du > 0) col = lerp(col, crease * .8, cover(abs(du - .5) - .45, aa) * .9);      // the edge of a raised leg
 
     // Face
     if (isHead && hh > 0 && f > 0) {

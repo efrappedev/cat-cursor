@@ -9,7 +9,9 @@ using System.Threading;
 /// Short sounds for what the cat does. The files are made by promo/sound.py and live inside the .exe.
 static class Sounds
 {
-    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).ToArray();
+    static readonly string[] Husky = { "voice-husky1", "voice-husky2", "voice-husky3" };     // real dogs, see Sounds/CREDITS.md
+    static int lastBark;
+    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).Concat(new[] { "voice-cat2" }).Concat(Husky).Concat(new[] { "howl", "dig", "yawn", "tantrum" }).ToArray();
     static string Name(Act a, Animal n)
     {
         switch (a)
@@ -18,6 +20,7 @@ static class Sounds
             case Act.rightPaw: return "tap2";
             case Act.roll: case Act.purr: case Act.fall: return a.ToString();
             case Act.meow: return "voice-" + n;
+            case Act.howl: case Act.dig: case Act.yawn: case Act.tantrum: return a.ToString();
             default: return null;
         }
     }
@@ -55,16 +58,17 @@ static class Sounds
             }
         }
     }
-    public static void Play(Act a, Animal animal, double volume)
+    public static void Play(Act a, Animal animal, double volume, bool husky = false)
     {
-        var n = Name(a, animal); if (n == null) return;
+        var n = Name(a, animal); if (n == null || husky && a == Act.purr) return; bool bark = husky && a == Act.meow;
         var file = n;
         lock (began)    // holding a volume key must not stutter
         {
-            if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;
+            if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < (bark ? 0.75 : 0.45)) return;
             if (playing >= 6) return;
             began[n] = DateTime.UtcNow; playing++;
             if (n == "voice-cat" && dice.Next(2) == 0) file = "voice-cat2";      // two meows, at random
+            if (bark) { lastBark = (lastBark + 1 + dice.Next(Husky.Length - 1)) % Husky.Length; file = Husky[lastBark]; }      // at random, but never the same bark twice in a row
         }
         ThreadPool.QueueUserWorkItem(_ => { try { Out(file, volume); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
     }
