@@ -20,7 +20,7 @@ struct Uniforms {
     var line = SIMD4<Float>(), inner = SIMD4<Float>(), acc = SIMD4<Float>()
     var p1 = SIMD4<Float>()         // pattern, outline width, eye mode, eye open
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
-    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, unused
+    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, 2 to 3 = a husky and how far its tongue hangs
 }
 enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
 
@@ -33,7 +33,7 @@ struct RigFrame {
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
 
-func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0) -> RigFrame {
+func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0, pant: Float = 0) -> RigFrame {
     var out = RigFrame()
     let ch = cos(heading), sh = sin(heading)
     let cx = cos(pose.rollX), sx = sin(pose.rollX), cy = cos(pose.rollY), sy = sin(pose.rollY)
@@ -79,7 +79,11 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     add(pose.chest, cr * 0.92, neckEnd, 13 * hs, .neck, k: 9, up: dorsal)
     let R = 19 * hs
     add(H(-1.5, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, .head, k: 8, up: U)
-    if s.animal == .fox || s.animal == .dog { add(H(8, 0, -6), 10 * hs, H(s.animal == .fox ? 23 : 19, 0, -7), (s.animal == .fox ? 3.2 : 7) * hs, .muzzle, k: 5, up: U) }
+    let husky = s.isHusky
+    if s.animal == .fox || s.animal == .dog {
+        let end: Float = s.animal == .fox ? 23 : husky ? 22 : 19, thick: Float = s.animal == .fox ? 3.2 : husky ? 6.4 : 7
+        add(H(8, 0, -6), 10 * hs, H(end, 0, -7), thick * hs, .muzzle, k: 5, up: U)
+    }
     if s.animal == .bear { add(H(8, 0, -6), 9 * hs, H(15, 0, -6), 7 * hs, .muzzle, k: 3, up: U) }
 
     // Ears
@@ -93,7 +97,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
             add(mid, 7.2, tip, 3.6, .ear, k: 3, up: F, t0: 0.5, t1: 1, side: side)
         case .bear:
             add(H(-2, side * 12, 12), 7 * e, H(-3 - 4 * back, side * 14, 17), 7 * e, .ear, k: 2, up: F, side: side)
-        case .dog:
+        case .dog where !husky:
             add(H(-2, side * 13, 12), 6, H(-3 - 6 * back, side * 20, 6), 7.5 * e, .ear, k: 3, up: F, t1: 0.5, side: side)
             add(H(-3 - 6 * back, side * 20, 6), 7.5 * e, H(-2 - 12 * back, side * 21, 6 - 15 * e), 6 * e, .ear, k: 2, up: F, t0: 0.5, side: side)
         default:
@@ -108,10 +112,15 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     // Legs: shoulder -> knee -> paw
     func leg(_ root: V3, _ paw: V3, front: Bool) {
         let bend: Float = front ? -2 : 4
-        let knee = simd_mix(root, paw, V3(repeating: 0.52)) + V3(bend, 0, 0)
-        let foot = paw + V3(3.2, 0, 0)
-        add(root, front ? 8 : 9.4, knee, 6.7, front ? .foreleg : .hindleg, k: 6, t1: 0.5)
-        add(knee, 6.7, paw, 6, front ? .forelow : .hindlow, k: 4, t0: 0.5)
+        var knee = simd_mix(root, paw, V3(repeating: 0.52)) + V3(bend, 0, 0)
+        var foot = paw + V3(3.2, 0, 0), up: Float = 0
+        if husky, !front, !rolling {        // a hind leg brought up to the ear folds: the knee goes out and up, the shin comes back to the head
+            up = clamp01((paw.z - 14) / 22); let side: Float = root.y > pose.hip.y ? 1 : -1
+            knee = simd_mix(knee, root + V3(3, side * 23, 10), V3(repeating: up)); foot = simd_mix(foot, paw + V3(1, side * -2.5, 2.5), V3(repeating: up))
+        }
+        let thigh: Float = front ? 8 : 9.4 + 2 * up, middle: Float = 6.7 + 0.8 * up
+        add(root, thigh, knee, middle, front ? .foreleg : .hindleg, k: 6, t1: 0.5, side: up)
+        add(knee, middle, paw, 6 - 0.8 * up, front ? .forelow : .hindlow, k: 4 - 2 * up, t0: 0.5, side: up)
         add(paw, 6.2, foot, 6, .paw, k: 2)
         out.bones.append([flat(root), flat(knee), flat(paw), flat(foot)])
     }
@@ -126,7 +135,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         let n = pose.hip + V3(-hr * 0.95, 0, 4)
         add(n, 7 * s.tail, n + V3(-1, 0, 1), 7 * s.tail, s.animal == .bunny ? .white : .tail, k: 1)
     } else {
-        let n = 18, seg = 60 * s.tail * (1 - pose.tuck * 0.55) / Float(n)
+        let n = 18, long: Float = husky ? 42 : 60, seg = long * s.tail * (1 - pose.tuck * 0.55) / Float(n)
         for i in 0..<n {
             let dir = V3(-cos(el) * cos(sd), cos(el) * sin(sd), sin(el))
             var q = tp + dir * seg
@@ -188,14 +197,15 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let hc = proj(world(H(1.2, 0, 0)))
     let furC = NSColorCache.rgba(s.fur), lum = simd_dot(V3(furC.x, furC.y, furC.z), V3(0.3, 0.59, 0.11))
     out.u.headC = SIMD4(hc, R)
-    out.u.headF = SIMD4(viewDir(F), 0); out.u.headL = SIMD4(viewDir(L), 0); out.u.headU = SIMD4(viewDir(U), 0)
+    let ahead = viewDir(V3(1, 0, 0))
+    out.u.headF = SIMD4(viewDir(F), ahead.x); out.u.headL = SIMD4(viewDir(L), ahead.y); out.u.headU = SIMD4(viewDir(U), ahead.z)
     out.u.fur = furC; out.u.fur2 = NSColorCache.rgba(s.fur2); out.u.eye = NSColorCache.rgba(s.eye); out.u.pupil = NSColorCache.rgba(s.pupil)
     out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.accessoryColor)
     let l3 = V3(furC.x, furC.y, furC.z)
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), 0)
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), husky ? 2 + min(1, pant) : 0)
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

@@ -104,6 +104,9 @@ final class Overlay: NSObject {
         link?.add(to: .main, forMode: .common)       // .common keeps the cat alive while menus are open
     }
 
+    func toggleYarn() { if yarn.present { yarn.remove(); follower.stopFetch() } else { throwYarn() } }
+    func throwYarn() { yarn.toss(from: NSEvent.mouseLocation); follower.stopFetch(); if model.current.isHusky { follower.fetch() } }
+
     private func readCounts() -> [UInt32] {
         [.leftMouseDown, .rightMouseDown, .otherMouseDown].map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
     }
@@ -152,10 +155,20 @@ final class Overlay: NSObject {
 
         if model.hidePointer, script == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
-        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy
-        let wasP = follower.pos
+        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy.fitting(husky: model.current.isHusky)
+        let wasP = follower.pos, dog = model.current.isHusky, anim = follower.anim
+        anim.husky = dog; yarn.become(tennis: dog, r: dog ? max(7, 9 * k) : 17)
+        if yarn.takeFlung(), dog { follower.fetch() }
+        follower.ballOut = dog && yarn.present
+        if follower.ballOut {
+            follower.ballR = yarn.r; follower.ballSpeed = yarn.speed; follower.ballHeld = yarn.held; anim.ballSize = Float(yarn.r / 7 / k)
+            if !anim.carry { follower.ball = yarn.position }
+        } else if follower.hunt != .none { follower.stopFetch(); yarn.carry(false, nil) }
+        let carried = anim.carry
         follower.step(dt, m)
-        if script == nil, let c = follower.cue { model.sound(c) }
+        if follower.hunt == .grab, !carried { yarn.rest() }
+        if anim.carry { follower.ball = follower.pos; yarn.carry(true, follower.pos) } else if carried { yarn.carry(false, follower.ball) }
+        if script == nil, let c = follower.cue, fade > 0.3 || (c != .yawn && c != .tantrum) { model.sound(c) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -175,14 +188,15 @@ final class Overlay: NSObject {
         cat.render(follower.anim, model.current)
         power.step(dt, model.current, follower, k: q, alpha: win.alphaValue)
 
-        let showDot = model.showDot && model.hidePointer && !typingHidden
+        let hunting = follower.hunt != .none        // the pointer is alone then, so it needs something to show it
+        let showDot = (model.showDot || hunting) && model.hidePointer && !typingHidden
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: m.p.x - 48, y: m.p.y - 48))
         yarn.step(dt, pointer: m.p, held: m.left, catDrag: false)
 
         // Napping costs next to nothing: drop the frame rate when little is happening.
-        let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !power.showing && follower.anim.act != .play
-        let want: Float = follower.anim.act == .sleep && follower.idle > 45 ? 15 : (quiet ? 30 : 60)
+        let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !hunting && !power.showing && ![.play, .yawn, .tantrum].contains(anim.act)
+        let want: Float = follower.anim.act == .sleep && follower.idle > 45 ? (dog ? 30 : 15) : (quiet ? 30 : 60)
         if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
     }
 
@@ -193,20 +207,36 @@ final class Overlay: NSObject {
 final class Yarn: NSObject {
     private var win: NSWindow?, view: YarnView?
     private var c = CGPoint.zero, v = CGVector.zero, spin: CGFloat = 0, grabbed = false, lastP = CGPoint.zero
-    private let r: CGFloat = 17
-    var moving: Bool { win != nil && (grabbed || hypot(v.dx, v.dy) > 3) }
+    private var flung = false, carried = false, tennis = false     // the husky gets a tennis ball instead
+    private(set) var r: CGFloat = 17
+    var held: Bool { grabbed }
+    var position: CGPoint { c }
+    var speed: CGFloat { hypot(v.dx, v.dy) }
+    func become(tennis t: Bool, r n: CGFloat) { if t != tennis || n != r { tennis = t; r = n; view?.tennis = t; view?.r = n; view?.needsDisplay = true } }
+    func rest() { v = .zero }
+    /// The user just threw it by hand.
+    func takeFlung() -> Bool { let f = flung; flung = false; return f }
+    /// In somebody's mouth: hidden, and it appears again where it is put down.
+    func carry(_ on: Bool, _ p: CGPoint?) {
+        guard win != nil, on || carried else { return }
+        if on, !carried { grabbed = false; win?.orderOut(nil) }
+        carried = on; v = .zero; if let p { c = p }
+        if !on { place(); win?.orderFrontRegardless() }
+    }
+    var moving: Bool { win != nil && !carried && (grabbed || hypot(v.dx, v.dy) > 3) }
     var present: Bool { win != nil }
 
     func toss(from p: CGPoint) {
         if win == nil {
             let w = overlayWindow(CGSize(width: 64, height: 64), level: 2000); w.ignoresMouseEvents = false
-            let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self
+            let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self; y.tennis = tennis; y.r = r
             w.contentView = y; win = w; view = y
         }
+        flung = false; carried = false; grabbed = false
         c = CGPoint(x: p.x, y: p.y); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300))
         win?.orderFrontRegardless(); place()
     }
-    func remove() { win?.orderOut(nil); win = nil; view = nil }
+    func remove() { win?.orderOut(nil); win = nil; view = nil; grabbed = false; flung = false; carried = false }
     func recolor() { view?.needsDisplay = true }
     func grab() { grabbed = true; v = .zero }
     private func place() { win?.setFrameOrigin(CGPoint(x: c.x - 32, y: c.y - 32)) }
@@ -214,11 +244,12 @@ final class Yarn: NSObject {
     func step(_ dt: Double, pointer p: CGPoint, held: Bool, catDrag: Bool) {
         guard win != nil else { return }
         let d = CGFloat(dt), pv = CGVector(dx: (p.x - lastP.x) / d, dy: (p.y - lastP.y) / d); lastP = p
+        if carried { return }
         if grabbed {
             if held {
                 v.dx += (pv.dx - v.dx) * 0.35; v.dy += (pv.dy - v.dy) * 0.35
                 spin -= (p.x - c.x) / r; c = p
-            } else { grabbed = false; let s = hypot(v.dx, v.dy); if s > 1600 { v.dx *= 1600 / s; v.dy *= 1600 / s } }
+            } else { grabbed = false; let s = hypot(v.dx, v.dy); if s > 1600 { v.dx *= 1600 / s; v.dy *= 1600 / s }; flung = s > 250 }
         } else {
             let ox = c.x - p.x, oy = c.y - p.y, dd = hypot(ox, oy), sp = hypot(pv.dx, pv.dy)
             if !held, dd < r + 4, sp > 420 { let n = max(dd, 1), push = min(700, sp * 0.45); v = CGVector(dx: ox / n * push * 0.4 + pv.dx / sp * push, dy: oy / n * push * 0.4 + pv.dy / sp * push) }
@@ -236,12 +267,17 @@ final class Yarn: NSObject {
 
 final class YarnView: NSView {
     weak var owner: Yarn?
-    var spin: CGFloat = 0
+    var spin: CGFloat = 0, tennis = false, r: CGFloat = 17
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - 32, p.y - 32) < 20 ? self : nil }
+    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - 32, p.y - 32) < (tennis ? r + 5 : 20) ? self : nil }
     override func mouseDown(with e: NSEvent) { owner?.grab() }
     override func rightMouseDown(with e: NSEvent) { owner?.remove() }
     override func draw(_ d: NSRect) {
+        if tennis {
+            let c = NSGraphicsContext.current!.cgContext
+            c.setFillColor(NSColor(white: 0, alpha: 0.14).cgColor); c.fillEllipse(in: CGRect(x: 32 - r * 0.75, y: 32 - r * 1.3, width: r * 2.1, height: r * 0.7))
+            c.translateBy(x: 32, y: 32); c.rotate(by: spin); c.scaleBy(x: r / 7, y: r / 7); Plaything.ball.paint(c, 0); return
+        }
         let c = NSGraphicsContext.current!.cgContext, r: CGFloat = 16, gold = NSColor(hex: Look.now.accentHex).cgColor, dark = NSColor(hex: Look.now == .yarn ? "8E2239" : "B98A1E").cgColor
         c.setFillColor(NSColor(white: 0, alpha: 0.14).cgColor); c.fillEllipse(in: CGRect(x: 20, y: 11, width: 34, height: 11))
         let tail = CGMutablePath(); tail.move(to: CGPoint(x: 38, y: 18)); tail.addCurve(to: CGPoint(x: 61, y: 15), control1: CGPoint(x: 48, y: 8), control2: CGPoint(x: 52, y: 22))

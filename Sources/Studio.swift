@@ -117,7 +117,7 @@ struct Studio: View {
                             Button(L("stage.bones")) { stage.bones.toggle() }.buttonStyle(Pill(look: model.look, on: stage.bones)).disabled(model.current.animal == .picture)
                         }
                     }
-                    Flow { ForEach(Act.allCases) { a in Button(a.label) { stage.toys = model.toy; stage.play(a); model.sound(a) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) } }
+                    moves
                 }.frame(maxWidth: .infinity)
 
                 Settings(model: model, tab: $tab).frame(width: 330)
@@ -126,10 +126,25 @@ struct Studio: View {
             gallery.padding(.top, 12)
         }
         .frame(minWidth: 860, minHeight: 690).background(model.look.page).preferredColorScheme(.light).tint(model.look.accent)
-        .onChange(of: model.toy) { _, n in if n != .none { stage.toys = n; stage.play(.play) } }      // show it at once
+        .onChange(of: model.toy) { _, n in if n != .none { play(.play) } }      // show it at once
+        .onChange(of: model.current.isHusky) { _, _ in if stage.act == .play || Self.dogs.contains(stage.act) || Self.others.contains(stage.act) { play(.idle) } }
         .confirmationDialog(L("delete.ask", ["name": confirmDelete?.name ?? ""]), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(L("delete.title"), role: .destructive) { if let s = confirmDelete { model.remove(s) }; confirmDelete = nil }
         } message: { Text(L("delete.warning")) }
+    }
+
+    private static let dogs: [Act] = [.scratch, .howl, .dig, .sniff, .yawn, .tantrum], others: [Act] = [.purr, .roll, .bothPaws]
+    private func play(_ a: Act) { stage.toys = model.toy.fitting(husky: model.current.isHusky); stage.play(a) }
+    /// A husky has moves of its own, and does without some of the others'.
+    private var moves: some View {
+        let husky = model.current.isHusky, list = Act.allCases.filter { !(husky ? Self.others : Self.dogs).contains($0) }
+        return Flow {
+            ForEach(list) { a in Button(a.label) { play(a); model.sound(a) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) }
+            if husky {
+                Button(L("move.playDead")) { play(.roll); model.sound(.roll) }.buttonStyle(Pill(look: model.look, on: stage.act == .roll))
+                Button(L("menu.ballThrow")) { model.throwBall?() }.buttonStyle(Pill(look: model.look))
+            }
+        }
     }
 
     /// Which way the settings look and move.
@@ -272,11 +287,19 @@ struct CursorSettings: View {
     @ObservedObject var model: Model
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
     private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
+    private var toys: [Tiles.Item] {
+        let husky = model.current.isHusky, now = model.toy.fitting(husky: husky)
+        return Plaything.allCases.filter { $0.fits(husky: husky) }.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46, husky: husky), on: k == now, pick: { model.toy = k }) }
+    }
+    private var reacts: String {
+        let keys = model.current.isHusky ? ["click", "drag", "wheelDog", "slowDog", "scrollDog", "volumeDog", "gentleDog", "hard", "opening", "aloneDog"] : ["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"]
+        return keys.map { L("reacts.\($0)") }.joined(separator: "\n")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             slider("cursor.size", .size, $model.size, 36...150); slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
             Divider()
-            Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
+            Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: toys, across: 3)
             Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
             Divider()
             toggle("cursor.hideArrow", $model.hidePointer)
@@ -290,7 +313,7 @@ struct CursorSettings: View {
             if let e = model.loginError { Text(e).font(.system(size: 11)).foregroundStyle(.red) }
             Divider()
             Text(L("cursor.reactsTitle")).font(.system(size: 12.5, weight: .bold))
-            Text(["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"].map { L("reacts.\($0)") }.joined(separator: "\n")).font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65))
+            Text(reacts).font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65))
             Text(L("cursor.shortcut", ["keys": "Control-Option-Command-C"])).font(.system(size: 12)).foregroundStyle(.black.opacity(0.65))
         }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(.black).frame(maxWidth: .infinity, alignment: .leading)
     }

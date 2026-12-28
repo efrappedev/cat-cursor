@@ -22,6 +22,7 @@ final class Model: ObservableObject {
     @Published var toy: Plaything { didSet { d.set(toy.rawValue, forKey: "toy") } }      // what it plays with when left alone
     @Published var loginError: String?
     var onToggle: ((Bool) -> Void)?, onStyle: (() -> Void)?, onLanguage: (() -> Void)?, onLook: (() -> Void)?
+    var throwBall: (() -> Void)?          // set by the app, which knows the screen
     private var saving: DispatchWorkItem?
 
     init() {
@@ -88,7 +89,7 @@ final class Model: ObservableObject {
             do { if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { loginError = error.localizedDescription }
         }
     }
-    func sound(_ a: Act) { if sounds { Sounds.shared.play(a, current.animal, volume: soundVolume) } }
+    func sound(_ a: Act) { if sounds { Sounds.shared.play(a, current.animal, volume: soundVolume, husky: current.isHusky) } }
     private func changed() { onStyle?() }
     private func scheduleSave() {
         saving?.cancel(); let w = DispatchWorkItem { [weak self] in self?.save() }; saving = w

@@ -25,12 +25,18 @@ static float smin(float a, float b, float k) { if (k < .01) return min(a, b); fl
 static float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
 static float hash(float2 p) { return fract(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
 
+static float seg(float2 p, float2 a, float2 b) { float2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / max(dot(d, d), 1e-5), 0.0, 1.0)); }
+static float tri(float2 p, float2 a, float2 b, float2 c) {
+    float x = cross2(b - a, p - a), y = cross2(c - b, p - b), z = cross2(a - c, p - c), d = min(seg(p, a, b), min(seg(p, b, c), seg(p, c, a)));
+    return (x >= 0 && y >= 0 && z >= 0) || (x <= 0 && y <= 0 && z <= 0) ? -d : d;
+}
+
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
     int n = int(u.view.z);
-    float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
-    float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
+    float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4, du = 1e3, lifted = -1e4;
+    float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1), sky = float3(0, 1, 0), tip = float3(0);
     for (int i = 0; i < n; i++) {
         constant Prim &q = pr[i];
         float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
@@ -44,8 +50,11 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             float zz = z + h;
             if (zz > best) { best = zz; win = i; wt = t; nrm = float3(off, h) / r; }
         }
+        if (part == 3) sky = q.up.xyz;
+        if (part == 9) tip = q.b.xyz;
         if (part == 2) { if (d < dh) { dh = d; headZ = z; } }
         if ((part == 4 || part == 6) && d > 0 && d < dl) { dl = d; legZ = z; }
+        if ((part == 5 || part == 6) && q.info.w > .5 && d < du) { du = d; lifted = z + 4; }
         if (part == 8) { if (q.info.w > 0) dEar = min(dEar, d); else dEar2 = min(dEar2, d); }
         // The shadow lies on the ground, so it is as squashed as the ground is.
         float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
@@ -61,7 +70,9 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float f = dot(hv, vF), l = dot(hv, vL), uu = dot(hv, vU);
     bool isHead = part == 2 || part == 12;
 
-    float3 col = u.fur.rgb; float m = 0;
+    float3 at3 = float3(p, best < -9e3 ? mix(w.a.z, w.b.z, wt) : best);        // where this pixel is, in space
+
+    float3 col = u.fur.rgb, crease = u.line.rgb; float m = 0;
     if (part <= 9 || part == 12) {
         if (pat == 1) {
             float wv = .04 * sin(dorsal * 5);
@@ -110,15 +121,40 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             if (part == 2 && pat == 6 && hh > 0 && f <= 0) m = 1 - smoothstep(.08, .12, abs(uu - .03));       // the mask's band goes round
             if (part == 8 && pat == 7) m = 1;
         }
+        if (u.p3.w >= 2) {
+            m = 0;
+            if (part == 7) m = 1;
+            float raised = part == 5 || part == 6 ? w.info.w : 0;                   // a leg up at the ear shows its grey thigh and shin
+            if (part == 5) m = smoothstep(.34, .48, T);
+            if (part == 6) m = mix(1.0, smoothstep(.80, .88, T), raised);
+            if (part == 9) m = 1 - smoothstep(16.0, 19.0, length(at3 - tip));
+            if (part == 0 || part == 1 || part == 3 || part == 4 || part == 5) {    // chest and front legs: one shape in space, so no seams
+                float3 rel = (at3 - pr[0].b.xyz) / 13; float high = dot(rel, sky);
+                m = max(m, smoothstep(.25, .55, dot(rel, float3(u.headF.w, u.headL.w, u.headU.w)) - high * (high > 0 ? .22 : .45)));
+                if (part == 5) m *= 1 - raised;
+            }
+            if (part == 12) m = 1;
+            if (part == 2) {                                                        // mask, all the way under the chin
+                float3 hn = hh > 0 ? hv : float3(normalize(hq), 0); float hf = dot(hn, vF), hu = dot(hn, vU);
+                m = smoothstep(.0, .05, .76 - length(float2(dot(hn, vL) * .95, hu + .32))) * smoothstep(-.45, -.25, hf - max(hu + .3, 0.0));
+            }
+            if (part == 2 && hh > 0 && f > 0) {
+                m = max(m, smoothstep(.0, .04, .13 - length(float2(abs(l) - .40, (uu - .36) * 1.5))));      // brows
+                m = max(m, smoothstep(.0, .04, (.80 - uu) * .34 - abs(l)) * step(.2, uu));                  // blaze
+            }
+        }
         col = mix(col, u.fur2.rgb, clamp(m, 0.0, 1.0));
+        if (u.p3.w >= 2) crease = mix(crease, u.fur2.rgb * .84, clamp(m, 0.0, 1.0));       // soft folds in white fur
+        if (u.p3.w >= 2 && part == 12) col *= mix(.93, 1.0, smoothstep(-.9, .5, nrm.y));   // gives the white snout its shape
         if (pat >= 6) {                                                        // boots and belt in the cape's colour
             float ac = part == 7 ? 1.0 : (part == 4 || part == 6) ? smoothstep(.70, .74, T) : part == 0 ? 1 - smoothstep(.055, .075, abs(T - .30)) : 0.0;
             col = mix(col, u.acc.rgb, ac);
         }
         if (u.p3.z == 1 && part == 7 && pat < 6) col = u.inner.rgb;                       // fox socks
         if (u.p3.z == 3 && part == 12) col = u.fur2.rgb;                       // bear muzzle
-        if (part == 8 && u.p3.z != 4) {                                        // inside of the ear
+        if (part == 8 && (u.p3.z != 4 || u.p3.w >= 2)) {                                        // inside of the ear
             float d = w.info.w > 0 ? dEar : dEar2, low = u.p3.z == 3 ? 1.0 : smoothstep(.12, .5, T);
+            if (u.p3.w >= 2) low = smoothstep(.65, 1.15, dot(at3 - u.headC.xyz, vU) / u.headC.w);
             col = mix(col, u.inner.rgb, cover(d + 2.9, aa * 2) * smoothstep(.15, .4, vF.z) * low);
         }
     } else if (part == 10) col = u.acc.rgb * mix(.86, 1.0, clamp(nrm.y + .7, 0.0, 1.0));
@@ -129,8 +165,9 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     col *= mix(float3(.945, .925, .90), float3(1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
 
     // Soft crease where the head or a leg overlaps the body
-    if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, u.line.rgb, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
-    if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, u.line.rgb, cover(abs(dl - .4) - .25, aa) * .55);
+    if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, crease, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
+    if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, crease, cover(abs(dl - .4) - .25, aa) * .55);
+    if (u.p3.w >= 2 && part < 8 && !isHead && lifted > best && du > 0) col = mix(col, crease * .8, cover(abs(du - .5) - .45, aa) * .9);      // the edge of a raised leg
 
     // Face
     if (isHead && hh > 0 && f > 0) {
@@ -141,6 +178,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             if (mode == 0 && open < .25) mode = 2;
             if (mode == 0) {
                 float2 g = float2(e.x, e.y / mix(.4, 1.0, open)); float r = length(g);
+                if (u.p3.w >= 2) col = mix(col, u.pupil.rgb, cover(r - 1.2, fw));
                 col = mix(col, u.eye.rgb, cover(r - 1, fw));
                 col = mix(col, u.pupil.rgb, cover(r - u.p3.y, fw));
                 float gl = u.p3.y > .8 ? .24 : .15;                              // a glint, on the same side in both eyes
@@ -154,11 +192,12 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
                 float arc = max(abs(length(g) - 1) - .17, -(g.y - .25));
                 float3 ec = dot(abs(u.eye.rgb - u.fur.rgb), float3(1)) > .5 && u.p3.y < .8 ? u.eye.rgb : u.pupil.rgb;
                 if (dot(abs(ec - u.fur.rgb), float3(1)) < .3) ec = u.eye.rgb;
+                if (u.p3.w >= 2) ec = u.pupil.rgb;
                 col = mix(col, ec, cover(arc, fw));
             }
         }
         float fa = aa / u.headC.w * 1.2;
-        if (u.p2.x > .03) {                                                     // open mouth
+        if (u.p2.x > .03 && u.p3.w < 2) {                                                     // open mouth
             float k = u.p2.x; float2 g = float2(l, uu + .42);
             float mth = max(length(g / float2(.20, .30 * k)) - 1, (g.y - .12 * k) / .2) * .2;
             col = mix(col, float3(.66, .13, .18), cover(mth, fa));
@@ -175,16 +214,51 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         }
     }
     if ((u.p2.z > 0 || u.p3.z == 1 || u.p3.z == 4) && isHead && vF.z > -.25) { // nose, sits on the muzzle tip
-        float reach = u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
+        float reach = u.p3.w >= 2 ? 1.50 : u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
         float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (reach > 1.05 ? .24 : .26)) * u.headC.w;
         float2 g = (p - c) / u.headC.w; float3 nc = reach > 1.05 ? float3(.1, .07, .07) : float3(.93, .50, .55);
         float w2 = (reach > 1.05 ? .15 : .085) * max(.55, abs(vF.z)), h2 = reach > 1.05 ? .11 : .06;
         col = mix(col, nc, cover((length(g / float2(w2, h2)) - 1) * h2, aa / u.headC.w));
     }
 
+    // A husky's mouth: lips along the snout and a jaw hinged at the back, placed in space so it is right from every side.
+    // Painted over everything, so the chest can never cut the tongue.
+    if (u.p3.w >= 2 && vF.z > -.2 && length(p - u.headC.xy) < u.headC.w * 2.4) {
+        float2 q = (p - u.headC.xy) / u.headC.w; float fa = aa / u.headC.w, k = min(1.0, u.p2.x), hang = u.p3.w - 2;
+        float3 dark = float3(.12, .08, .09), pink = float3(.95, .50, .58), rose = float3(.80, .34, .43);
+        #define AT(f, s, h) ((f) * vF.xy + (s) * vL.xy + (h) * vU.xy)
+        float2 F = AT(1.42, 0, -.50), J = AT(1.28 - .22 * k, 0, -.60 - .50 * k), under = AT(1.50, 0, -.34);
+        float hole = 1e3, jaw = 1e3, lip = seg(q, under, F) - .014;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            float seen = smoothstep(-.25, .30, vF.z * .5 + sd * vL.z * .87);     // the far cheek hides behind the snout
+            float side = sd * .32 * seen, back = mix(1.38, .92, seen);
+            float2 C = AT(back, side, -.43), B = AT(mix(1.42, 1.22, seen), side * 1.05, -.64), M = AT(mix(1.26, 1.10, seen) - .14 * k, side * 1.05, -.68 - .46 * k), a = F, b = J;
+            for (int n4 = 1; n4 <= 4; n4++) {                                    // upper lip and jaw are curves that meet at the corner
+                float t = n4 / 4.0; float2 c = mix(mix(F, B, t), mix(B, C, t), t), d = mix(mix(J, M, t), mix(M, C, t), t);
+                hole = min(hole, min(tri(q, a, b, d), tri(q, a, d, c))); jaw = min(jaw, seg(q, b, d) - mix(.085, .03, t)); lip = min(lip, seg(q, a, c) - .014);
+                a = c; b = d;
+            }
+        }
+        if (k > .04) {
+            jaw = min(jaw, hole); hole -= .012;
+            col = mix(col, u.fur2.rgb * .95, cover(jaw, fa)); col = mix(col, u.fur2.rgb * .74, cover(abs(jaw) - .009, fa));
+            D = min(D, jaw * u.headC.w);
+            col = mix(col, float3(.30, .08, .12), cover(hole, fa));
+            float2 root = AT(.95, 0, -.58 - .26 * k), edge = J + AT(-.06, 0, .07), end = edge + AT(.10, 0, -.27 * hang);
+            col = mix(col, pink, cover(max(seg(q, root, edge) - .135, hole), fa));
+            if (hang > .05) {
+                float lick = seg(q, edge, end) - mix(.125, .150, clamp(dot(q - edge, end - edge) / max(dot(end - edge, end - edge), 1e-4), 0.0, 1.0));
+                col = mix(col, rose, cover(lick - .014, fa) * hang); col = mix(col, pink, cover(min(lick, max(seg(q, root, edge) - .135, hole)), fa) * hang);
+                col = mix(col, rose, cover(seg(q, edge, mix(edge, end, .75)) - .010, fa) * hang);
+                D = min(D, (lick - .014) * u.headC.w + (1 - hang) * 3);
+            }
+        }
+        col = mix(col, dark, cover(lip, fa));
+    }
+
     float inside = cover(D, aa), ow = u.p1.y, rim = cover(D - ow, aa);
     float shadow = u.p3.x * (.85 * smoothstep(9.0, -12.0, S) + .75 * smoothstep(8.0, -5.0, contact));
-    float halo = .10 * smoothstep(ow + 3.5, ow, D);                             // keeps the white edge readable on white pages
+    float halo = ow > 0 || u.p3.w < 2 ? .10 * smoothstep(ow + 3.5, ow, D) : 0;                             // keeps the white edge readable on white pages
     float4 c = float4(0, 0, 0, max(shadow, halo));
     c = c * (1 - rim) + float4(u.outline.rgb, 1) * rim;
     c = c * (1 - inside) + float4(col, 1) * inside;

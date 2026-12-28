@@ -1,0 +1,56 @@
+name: Mac app
+on:
+  push:
+    branches: [main]
+    paths: ['Sources/**', 'Sounds/**', 'Languages/**', 'build.sh', '.github/workflows/mac.yml']
+concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, name: mac, extra: false }
+          # The same app on Apple Silicon. GitHub often has no such Mac free, so this one doesn't turn the run red: look at its own mark.
+          - { os: macos-15, name: mac-silicon-check, extra: true }
+    name: ${{ matrix.name }}
+    continue-on-error: ${{ matrix.extra }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          # The first errors also go on the run's page, where they can be read without signing in.
+          ./build.sh --no-install 2>&1 | tee build.txt || { grep -E '^[^ ].*error:|Fatal|Shader' build.txt | sort -u | head -9 | sed 's/^/::error::/'; exit 1; }
+          lipo "build/Cat Cursor.app/Contents/MacOS/CatCursor" -verify_arch arm64 x86_64
+      - name: Test
+        run: |
+          app="$PWD/build/Cat Cursor.app/Contents/MacOS/CatCursor"; mkdir -p shots/languages; bad=0
+          CATCURSOR_DIR="$(mktemp -d)" "$app" --logictest 2>&1 | tee shots/logic.txt; end=${PIPESTATUS[0]}
+          if [ $end != 0 ]; then bad=1; echo "::error::The checks ended with $end after: $(tail -12 shots/logic.txt | tr '\n' '|')"; fi
+          grep -E '^FAIL|rror' shots/logic.txt | head -9 | sed 's/^/::error::/' || true
+          echo "::notice::$(grep -c '^PASS' shots/logic.txt) checks passed, $(grep -c '^FAIL' shots/logic.txt) failed"
+          draw() { local e=0; CATCURSOR_DIR="$(mktemp -d)" "$app" "$@" > said.txt 2>&1 || e=$?; cat said.txt; [ $e = 0 ] || { bad=1; echo "::error::$1 ended with $e: $(head -c 1500 said.txt | tr '\n' '|')"; }; }
+          draw --sheet shots/sheet.png; draw --toys shots/toys.png; draw --heroes shots/heroes.png
+          # Apple's own drawing code gives up on the virtual graphics card of GitHub's Intel Macs, so the windows are only drawn on the others.
+          [ "$(uname -m)" = x86_64 ] || draw --langsheet shots/languages --quick
+          system_profiler SPDisplaysDataType | grep -iE 'chipset|metal' | sed 's/^/::notice::/' || true
+          for f in sheet toys heroes; do [ -s shots/$f.png ] || { echo "::error::no picture: $f"; bad=1; }; done
+          set +e
+          exit $bad
+      - name: Start it for real
+        run: |
+          open "build/Cat Cursor.app" --args --background; sleep 8
+          pgrep -x CatCursor || { echo "::error::It closed by itself"; exit 1; }
+          pkill -x CatCursor
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            build/Cat-Cursor.zip
+            shots

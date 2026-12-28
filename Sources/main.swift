@@ -16,6 +16,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onToggle = { [weak self] on in on ? self?.overlay.start() : self?.overlay.stop() }
         model.onStyle = { [weak self] in self?.refreshIcons() }
         model.onLook = { [weak self] in guard let self else { return }; self.refreshIcons(); self.window?.backgroundColor = NSColor(hex: self.model.look.pageHex); self.overlay.yarn.recolor() }
+        model.throwBall = { [weak self] in if self?.model.enabled == true { self?.overlay.throwYarn() } }
         model.onLanguage = { [weak self] in self?.buildMainMenu() }
         refreshIcons(); registerHotKey(); buildMainMenu()
         if CommandLine.arguments.contains("--selftest") { SelfTest.run(overlay, model) ; return }
@@ -64,7 +65,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel = p; p.makeKeyAndOrderFront(nil); DispatchQueue.main.async { p.makeFirstResponder(nil); b.highlight(self.panel != nil) }      // no ring around the first slider until Tab is pressed
     }
     @objc func toggle() { model.enabled.toggle() }
-    @objc func yarn() { overlay.yarn.present ? overlay.yarn.remove() : overlay.yarn.toss(from: NSEvent.mouseLocation) }
+    @objc func yarn() { overlay.toggleYarn() }
 
     @objc func openStudio() {
         if window == nil {
@@ -94,7 +95,7 @@ let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--sheet"), args.count > i + 1 { Still.sheet(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--heroes"), args.count > i + 1 { Still.heroes(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--toys"), args.count > i + 1 { Still.toys(args[i + 1]); exit(0) }
-if let i = args.firstIndex(of: "--icon"), args.count > i + 2 { if let g = Still.appIcon(Style.builtins[0], px: Int(args[i + 1])!) { Still.png(g, args[i + 2]) }; exit(0) }
+if let i = args.firstIndex(of: "--icon"), args.count > i + 2 { if let g = Still.appIcon(Style.husky, px: Int(args[i + 1])!) { Still.png(g, args[i + 2]) }; exit(0) }
 if let i = args.firstIndex(of: "--badges"), args.count > i + 1 { for s in Style.builtins { if let g = Still.badge(s, px: 144) { Still.png(g, "\(args[i + 1])/badge-\(s.id).png") }; for k in Look.allCases { if let g = Still.appIcon(s, px: 256, look: k) { Still.png(g, "\(args[i + 1])/icon-\(k.rawValue)-\(s.id).png") } }; if let g = Still.image(s, heading: -2.2, scale: 3) { Still.png(g, "\(args[i + 1])/\(s.id).png") } }; exit(0) }
 if args.contains("--logictest") { exit(SelfTest.logic() ? 0 : 1) }
 let app = NSApplication.shared, delegate = App()

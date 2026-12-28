@@ -5,7 +5,7 @@ enum Effects {
     static func active(_ a: Animator) -> Bool {
         if a.toyShow > 0.02 { return true }
         switch a.act {
-        case .leftPaw, .rightPaw, .bothPaws, .sleep, .meow, .purr, .fall: return true
+        case .leftPaw, .rightPaw, .bothPaws, .sleep, .meow, .howl, .dig, .tantrum, .purr, .fall: return true
         default: return false
         }
     }
@@ -26,19 +26,22 @@ enum Effects {
                 let u = CGPoint(x: cos(g), y: sin(g) * 0.75)
                 line(c, [CGPoint(x: p.x + u.x * r0, y: p.y + u.y * r0), CGPoint(x: p.x + u.x * r1, y: p.y + u.y * r1)], NSColor(white: 0.1, alpha: 1 - k), 1.7, halo: white.withAlphaComponent(0.8 * (1 - k)))
             }
+        case .dig: dirt(c, a)
         case .sleep where t > 1.2:
             for i in 0..<3 {
                 let k = ((t - 1.2) / 2.7 + CGFloat(i) / 3).truncatingRemainder(dividingBy: 1)
                 guard t - 1.2 > CGFloat(i) * 0.9 * 0 else { continue }
                 text(c, "Z", at: CGPoint(x: head.x + 12 + 17 * k + sin(k * 7) * 2, y: top + 2 + 36 * k), size: 9 + 9 * k, color: NSColor(white: 0.15, alpha: min(1, k * 6) * (1 - k)), halo: white, tilt: 0.15)
             }
-        case .meow:
-            let pop = min(1, t / 0.13), out = max(0, (t - 0.88) / 0.22), k = (pop < 1 ? pop * 1.12 : 1) * (1 - out * 0.35)
+        case .meow, .howl, .tantrum:
+            let meow = a.act == .meow, says = meow ? s.says : L(a.act == .howl ? "word.howl" : "word.tantrum"), since = meow ? t : t - 0.3, end: CGFloat = meow ? 0.88 : 3.3
+            guard since > 0 else { break }
+            let pop = min(1, since / 0.13), out = min(1, max(0, (t - end) / 0.22)), k = (pop < 1 ? pop * 1.12 : 1) * (1 - out * 0.35)
             let size = (0.62 + 0.5 * CGFloat(a.loudness)) * k, alpha = 1 - out
-            guard size > 0.05 else { break }
+            guard size > 0.05, alpha > 0 else { break }
             c.saveGState(); c.setAlpha(alpha)
             let left: CGFloat = cos(CGFloat(a.heading)) > 0.2 ? 1 : -1
-            let font = bubbleFont(23, s.says), w = max(60, (s.says as NSString).size(withAttributes: [.font: font]).width + 28)
+            let font = bubbleFont(23, says), w = max(60, (says as NSString).size(withAttributes: [.font: font]).width + 28)
             let half = w / 2 * size
             let cx = min(max(head.x + left * 26, half + 4), CGFloat(canvasW) - half - 4), cy = min(top + 24, CGFloat(canvasH) - 21)
             c.translateBy(x: cx, y: cy); c.scaleBy(x: size, y: size)
@@ -46,7 +49,7 @@ enum Effects {
             let wob = sin(t * 18) * 0.02
             c.rotate(by: wob + 0.02)
             oval(c, CGRect(x: -w / 2, y: -17, width: w, height: 34), 3)
-            text(c, s.says, at: .zero, size: 23, color: NSColor(white: 0.04, alpha: 1), halo: nil, tilt: 0.03)
+            text(c, says, at: .zero, size: 23, color: NSColor(white: 0.04, alpha: 1), halo: nil, tilt: 0.03)
             c.restoreGState()
         case .purr:
             for i in 0..<4 {
@@ -55,6 +58,7 @@ enum Effects {
                 let side: CGFloat = i % 2 == 0 ? 1 : -1
                 heart(c, CGPoint(x: head.x + side * (17 + CGFloat(i) * 4) + sin(k * 8) * 2, y: top - 8 + 34 * k), 5.5 + CGFloat(i % 3) * 1.6, accent.withAlphaComponent(1 - k * k), white.withAlphaComponent(1 - k * k))
             }
+            if a.husky { break }        // no purring, so nothing hums
             let v = sin(t * 45) * 1
             for side in [CGFloat(-1), 1] { for (i, r) in [CGFloat(46), 51].enumerated() {
                 let q = CGMutablePath(), x = 120 + side * (r + v)
@@ -75,6 +79,33 @@ enum Effects {
                 let col = NSColor(hex: cols[i % cols.count]), pts = b.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
                 line(c, pts, col, 1.3, halo: nil)
                 for p in pts { let r: CGFloat = 1.5; c.setFillColor(.white); c.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)); c.setStrokeColor(col.cgColor); c.setLineWidth(0.7); c.strokeEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
+            }
+        }
+    }
+
+    /// Earth flying out between the hind legs, and the heap it comes from.
+    private static func dirt(_ c: CGContext, _ a: Animator) {
+        let t = a.t, h = a.heading, life: Float = 0.62, rate = Animator.strokes * 2
+        func on(_ x: Float, _ y: Float, _ z: Float) -> CGPoint {
+            let gx = x * cos(h) - y * sin(h), gy = x * sin(h) + y * cos(h)
+            return CGPoint(x: CGFloat(120 + gx), y: CGFloat(58 + gy * 0.42 + z * 0.9075))
+        }
+        func blob(_ p: CGPoint, _ rx: CGFloat, _ ry: CGFloat, _ col: NSColor) { c.setFillColor(col.cgColor); c.fillEllipse(in: CGRect(x: p.x - rx, y: p.y - ry, width: 2 * rx, height: 2 * ry)) }
+        let heap = smooth((t - Animator.digFrom) / 0.3) * (1 - smooth((t - 1.28) / 0.2))
+        for (x, y, r, k) in [(43, 0, 9, "5A3C29"), (40, 9, 5.5, "734F36"), (40, -9, 5.5, "734F36"), (46, 5, 4, "8A6243"), (46, -6, 4.5, "8A6243")] as [(Float, Float, Float, String)] {
+            let w = CGFloat(r * heap); if w >= 0.3 { blob(on(x, y, 0), w, w * 0.45, NSColor(hex: k)) }
+        }
+        let last = Int(t * rate); guard last > 0 else { return }
+        for n in max(1, last - 6)...last {        // every stroke throws a handful, always the same two kinds, so digging can go on without a seam
+            let born = Float(n) / rate, age = t - born
+            if born > Animator.digTo || age >= life { continue }
+            let side: Float = n % 2 == 0 ? 1 : -1
+            for i in 0..<6 {
+                let r = frac(Float(n % 4) * 0.37 + Float(i) * 0.618), away = 60 + 80 * r, up = 140 + 75 * frac(r * 7.3), wide = 15 + 50 * frac(r * 3.7)
+                let x = -12 - away * age, y = side * (13 + wide * age), z = max(0, 4 + up * age - 330 * age * age)
+                let p = on(x, y, z), w = CGFloat((1.2 + 1.9 * frac(r * 5.1)) * (1 - 0.3 * age / life)), al = CGFloat(min(1, (life - age) / 0.15))
+                blob(p, w + 0.6, w + 0.6, NSColor(hex: "FAFAF7").withAlphaComponent(0.6 * al))
+                blob(p, w, w, NSColor(hex: ["8A6243", "5A3C29", "734F36"][i % 3]).withAlphaComponent(al))
             }
         }
     }

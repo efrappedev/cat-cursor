@@ -21,6 +21,11 @@ final class Follower {
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
     private(set) var cue: Act?            // set for the one frame where a move with a sound begins
+    /// Fetching: a husky runs after the ball on the screen, bites it, and brings it to the pointer.
+    enum Hunt { case none, chase, grab, bring, drop }
+    private(set) var hunt = Hunt.none
+    var ball = CGPoint.zero, ballSpeed: CGFloat = 0, ballR: CGFloat = 8, ballHeld = false, ballOut = false      // the ball on the screen, told by whoever draws it: its middle, whether the user has it, and whether it is out at all
+    private var huntFor = 0.0, slowFor = 0.0, yawned = false, sulked = false       // what it did since the mouse last moved
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
@@ -31,6 +36,50 @@ final class Follower {
     private(set) var calm: Double = 0
     private var playFrom = 12.0, playFor = 15.0     // calm: no mouse and no keyboard
 
+    func fetch() { hunt = .chase; huntFor = 0; anim.reach = false; anim.carry = false }
+    func stopFetch() { guard hunt != .none else { return }; hunt = .none; anim.reach = false; anim.carry = false; anim.dropToy(); idle = 0; calm = 0; trail = nil }
+
+    private func chase(_ dt: Double, _ mouse: CGPoint) {
+        let k = size * shrink
+        huntFor += dt; calm = 0; velocity = 0; slowFor = 0; trail = nil; downAt = nil; dragging = false; reversals.removeAll(); anim.held = false; anim.push = 0
+        func next(_ h: Hunt) { hunt = h; huntFor = 0 }
+        let home = hunt == .bring || hunt == .drop, to = home ? mouse : CGPoint(x: ball.x, y: ball.y - ballR)
+        // Up and down is shorter on the screen than on the floor. 52 is from the feet to the mouth, when the nose is on the floor.
+        let dx = to.x - pos.x, dy = (to.y - pos.y) / 0.42, reach: CGFloat = home ? 52 + 16 / k : 52     // the ball ends up beside the pointer, not under it
+        let way: Float = hypot(dx, dy) < 20 * k ? anim.heading : Float(atan2(dy, dx))
+        if hunt != .drop { wanted = way }
+        turn(dt)
+        let g = projectGround(cos(way) * Float(reach), sin(way) * Float(reach)), ex = to.x - CGFloat(g.x) * k - pos.x, ey = to.y - CGFloat(g.y) * k - pos.y, err = hypot(ex, ey)
+        let top = CGFloat(min(950, 250 + 700 * huntFor) * dt), go: CGFloat = hunt == .drop ? 0 : min(err * CGFloat(1 - exp(-10 * dt)), top), unit = go / CGFloat(dt) / k
+        gap = err
+        if err > 0.01 { pos.x += ex / err * go; pos.y += ey / err * go }
+        let there = err < 8 * k && abs(wrapAngle(wanted - anim.heading)) < 0.35
+        switch hunt {
+        case .none: break
+        case .chase: if there, !ballHeld, ballSpeed < 150 || huntFor > 8 { next(.grab) }
+        case .grab:
+            if ballHeld, !anim.carry { next(.chase); break }        // snatched away at the last moment
+            if huntFor > 0.34 { anim.carry = true }
+            if huntFor > 0.55 { next(.bring) }
+        case .bring: if there && idle > 0.12 || huntFor > 20 { next(.drop) }
+        case .drop:
+            if huntFor > 0.36, anim.carry { let f = Plaything.carried(anim); ball = CGPoint(x: pos.x + CGFloat(f.x) * k, y: pos.y + CGFloat(f.y) * k); anim.carry = false; anim.dropToy() }
+            if huntFor > 0.62 { stopFetch(); anim.play(.purr, restart: true); cue = .purr; anim.step(Float(dt)); return }       // well done!
+        }
+        anim.reach = hunt == .grab || hunt == .drop
+        anim.play(unit > (anim.act == .run ? 170 : 230) ? .run : unit > 18 ? .walk : .idle)
+        setGait(unit); anim.step(Float(dt))
+    }
+    private func setGait(_ unit: CGFloat) { anim.gait = anim.act == .run ? Float(min(3.4, max(2, unit / 120))) : Float(min(2.6, max(1.1, unit / 55))) }
+    private func turn(_ dt: Double) {
+        var turn = wrapAngle(wanted - anim.heading)
+        // Turn around through the front, so the face stays in view.
+        if abs(turn) > 2.2, sin(wanted) < 0.4, sin(anim.heading + turn / 2) > 0.1 { turn -= turn > 0 ? 2 * .pi : -2 * .pi }
+        let maxTurn = Float(dt) * 15, now = max(-maxTurn, min(maxTurn, turn * Float(1 - exp(-18 * dt))))
+        anim.heading = wrapAngle(anim.heading + now)
+        anim.turnRate += (now / Float(dt) - anim.turnRate) * Float(1 - exp(-20 * dt))
+    }
+
     func step(_ dt: Double, _ m: MouseSample) {
         clock += dt; cooldown -= dt; cue = nil
         let from = last ?? m.p; last = m.p
@@ -38,8 +87,10 @@ final class Follower {
         let wasIdle = idle
         if moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0 { idle = 0 } else { idle += dt }
         if idle < wasIdle { nextStretch = .random(in: 12...17) }
+        if idle == 0 { yawned = false; sulked = false }
         if idle == 0 || m.typed { if calm > 0 { playFrom = .random(in: 11...14); playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
+        if hunt != .none { chase(dt, m.p); return }
         let k = size * shrink, act = anim.act
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
@@ -74,14 +125,7 @@ final class Follower {
             wanted = cos(wanted) <= 0 ? -2.35 : -0.8
         }
         let locked = (act == .fall || act == .purr) && !anim.finished
-        if !locked {
-            var turn = wrapAngle(wanted - anim.heading)
-            // Turn around through the front, so the face stays in view.
-            if abs(turn) > 2.2, sin(wanted) < 0.4, sin(anim.heading + turn / 2) > 0.1 { turn -= turn > 0 ? 2 * .pi : -2 * .pi }
-            let maxTurn = Float(dt) * 15, now = max(-maxTurn, min(maxTurn, turn * Float(1 - exp(-18 * dt))))
-            anim.heading = wrapAngle(anim.heading + now)
-            anim.turnRate += (now / Float(dt) - anim.turnRate) * Float(1 - exp(-20 * dt))
-        } else { anim.turnRate = 0 }
+        if !locked { turn(dt) } else { anim.turnRate = 0 }
         let q = paw(anim.heading), goal = CGPoint(x: m.p.x - q.x, y: m.p.y - q.y)
         let ex = goal.x - pos.x, ey = goal.y - pos.y, err = hypot(ex, ey)
         gap = dist
@@ -102,30 +146,40 @@ final class Follower {
         if m.leftClicks > 0 { downAt = m.p }
         if !m.left { downAt = nil; dragging = false } else if let d = downAt, hypot(m.p.x - d.x, m.p.y - d.y) > 6 { dragging = true }
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt
-        let moving = unit > 26 || err > 9 * k
+        let dog = anim.husky, moving = unit > 26 || err > 9 * k || (act == .sniff && idle < 0.25)
+        slowFor = moving && idle < 0.25 && velocity < (act == .sniff ? 160 : 105) ? slowFor + dt : 0        // a husky puts its nose down when you creep along
+        func hit(_ a: Act) { anim.play(a, restart: true); cue = a }
         if let s = shake {
             if s == .fall { anim.heading = cos(anim.heading) <= 0 ? -2.75 : -0.4; wanted = anim.heading }
             anim.play(s, restart: true); cue = s
         }
         else if m.leftClicks > 0 { anim.play(.leftPaw, restart: true); cue = .leftPaw }
         else if m.rightClicks > 0 { anim.play(.rightPaw, restart: true); cue = .rightPaw }
-        else if m.otherClicks > 0 { anim.play(.bothPaws, restart: true); cue = .bothPaws }
+        else if m.otherClicks > 0 { if dog, ballOut { fetch() } else { hit(dog ? .dig : .bothPaws) } }        // a husky fetches the ball, wherever it lies, and digs when there is none
         else if dragging { anim.play(.drag) }
+        else if dog, let v = m.volume, v > 0.995 { hit(.howl) }        // all the way up: that calls for a howl
         else if let v = m.volume {
             anim.loudness = v
             let again = act == .meow
             anim.play(.meow, restart: true); cue = .meow
             if again { anim.step(0.13) }          // already talking: skip the pop-in
         }
-        else if act.duration != nil, !anim.finished, !(moving && (act == .stretch || act == .wake) && dist > 70 * k) { }
-        else if scrollIdle < 0.32, abs(m.scroll) > 0 || act == .roll { if act != .roll { cue = .roll }; anim.play(.roll) }
+        else if act.duration != nil, !anim.finished, !(moving && [.stretch, .wake, .howl, .dig, .yawn, .tantrum].contains(act) && dist > 70 * k) { }
+        else if scrollIdle < (dog && !moving ? 1.8 : 0.32), abs(m.scroll) > 0 || act == .roll {
+            if act != .roll { cue = .roll }; anim.play(.roll)
+            if m.scroll != 0 { anim.rollUntil = anim.t + 0.32 }     // a husky stays on its back for a moment when the wheel stops
+        }
         else if moving {
             if act == .sleep, anim.t > 3, dist < 90 * k { anim.play(.wake) }
-            else { anim.play(unit > (act == .run ? 190 : 260) ? .run : .walk) }
+            else { anim.play(unit > (act == .run ? 190 : 260) ? .run : dog && slowFor > 0.3 ? .sniff : .walk) }
         }
         else if m.busy { anim.play(.loading) }
         else if act == .sleep, idle < 0.1 { anim.play(.wake) }
-        else if idle > (toy == .none ? 40 : 80), allowSleep { anim.play(.sleep) }
+        else if idle > (toy == .none ? 40 : 80), allowSleep {
+            if dog, !yawned, act != .sleep { yawned = true; hit(.yawn) }
+            else if dog, act == .sleep, !sulked, anim.t > 18, calm > 20 { sulked = true; hit(.tantrum) }     // enough of being ignored! Once, and then it sleeps until the mouse moves
+            else { anim.play(.sleep) }
+        }
         else if toy != .none, calm > playFrom {
             anim.toys = toy
             if calm < playFrom + playFor { anim.play(.play) } else { playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit) }
@@ -133,7 +187,7 @@ final class Follower {
         else if idle > 6 { if idle > nextStretch { nextStretch = idle + .random(in: 14...24); anim.play(.stretch, restart: true) } else { anim.play(.sit) } }
         else { anim.play(.idle) }
 
-        anim.gait = anim.act == .run ? Float(min(3.4, max(2, unit / 120))) : Float(min(2.6, max(1.1, unit / 55)))
+        setGait(unit)
         if m.scroll != 0 { anim.rollSpeed = max(4, min(16, Float(abs(m.scroll)) * 1.1 + 4)) * (m.scroll > 0 ? -1 : 1) }
         anim.step(Float(dt))
     }

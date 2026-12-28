@@ -305,7 +305,7 @@ struct CatMenu: View {
                 }
                 Group {
                     Button(action: throwYarn) {
-                        HStack(spacing: 10) { Ball(color: look == .yarn ? .hex("F3CB57") : Look.yarn.accent, side: 32); Text(L(yarnOut ? "menu.yarnAway" : "menu.yarnThrow")).font(.system(size: 13.5, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 0) }
+                        HStack(spacing: 10) { Ball(color: model.current.isHusky ? .hex("C9DE3C") : look == .yarn ? .hex("F3CB57") : Look.yarn.accent, side: 32); Text(L((model.current.isHusky ? "menu.ball" : "menu.yarn") + (yarnOut ? "Away" : "Throw"))).font(.system(size: 13.5, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 0) }
                             .padding(.horizontal, 12).frame(height: 48).background(RoundedRectangle(cornerRadius: 15).fill(look.accent)).foregroundStyle(look.ink).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(!model.enabled).opacity(model.enabled ? 1 : 0.45)
                     PlaySlider(label: L("cursor.size"), part: .size, look: look, style: s, range: 36...150, value: $model.size)

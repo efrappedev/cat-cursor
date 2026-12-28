@@ -7,6 +7,7 @@ import simd
 enum SelfTest {
     /// Runs the follower without any window and checks each reaction.
     static func logic() -> Bool {
+        _ = NSApplication.shared; setvbuf(stdout, nil, _IOLBF, 0)        // if a check crashes, the ones before it are still printed
         var ok = true
         func check(_ n: String, _ b: Bool, _ note: String = "") { print(b ? "PASS" : "FAIL", n, note); ok = ok && b }
         func run(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> Set<Act> { var s = Set<Act>(); for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); s.insert(f.anim.act) }; return s }
@@ -61,10 +62,10 @@ enum SelfTest {
         f = left(.yarn); check("does not play too soon", !run(8, f) { _, _ in at(500, 500) }.contains(.play)); s = run(40, f) { _, _ in at(500, 500) }
         check("plays when left alone, with breaks", s.contains(.play) && s.contains(.sit) && !s.contains(.sleep)); _ = run(40, f) { _, _ in at(500, 500) }; check("sleeps after playing", f.anim.act == .sleep)
         f = left(.fish); check("plays nothing while you type", !run(60, f) { _, i in var m = at(500, 500); m.typed = i % 60 == 0; return m }.contains(.play))
-        for toy in Plaything.real {
-            f = left(toy); _ = run(18, f) { _, _ in at(500, 500) }; check("plays with \(toy.rawValue)", f.anim.act == .play && f.anim.toy == toy && f.anim.toyShow > 0.95)
+        for toy in Plaything.real + Plaything.dogs {
+            f = left(toy); f.anim.husky = Plaything.dogs.contains(toy); _ = run(18, f) { _, _ in at(500, 500) }; check("plays with \(toy.rawValue)", f.anim.act == .play && f.anim.toy == toy && f.anim.toyShow > 0.95)
             var jump: Float = 0, body: Float = 0, was = toy.spot(0).p; for i in 1..<3000 { let p = toy.spot(Float(i) / 120).p; jump = max(jump, simd_length(p - was)); was = p }
-            let a = Animator(); a.toys = toy; a.play(.play); for _ in 0..<1500 { a.step(1 / 60); body = max(body, simd_length(a.pose.head), simd_length(a.pose.fl), simd_length(a.pose.hl)) }
+            let a = Animator(); a.husky = Plaything.dogs.contains(toy); a.toys = toy; a.play(.play); for _ in 0..<1500 { a.step(1 / 60); body = max(body, simd_length(a.pose.head), simd_length(a.pose.fl), simd_length(a.pose.hl)) }
             check("\(toy.rawValue) moves smoothly", jump < 5 && body < 95, "\(jump) \(body)")
             _ = run(0.1, f) { _, _ in at(560, 500) }; check("drops the \(toy.rawValue) when the mouse moves", f.anim.act != .play); _ = run(0.4, f) { _, _ in at(560, 500) }; check("and it is gone", f.anim.toyShow < 0.02)
         }
@@ -120,6 +121,7 @@ enum SelfTest {
             }
             Lang.use("en")
         }
+        dogs({ check($0, $1, $2) }, run, at, fresh)
         // Heroes
         check("six heroes", Style.builtins.filter { $0.power != .none }.count == 6)
         let old = #"{"pattern":1,"name":"Old","accent":"E5B437","accessory":"collar","fluff":1,"outline":"FAFAF7","ears":1,"word":"MEOW!","head":1,"emoji":"🐸","pupil":"15181C","eye":"F2D24B","accessoryColor":"D8392F","animal":"cat","eyeSize":1,"outlineWidth":1,"fur2":"59626F","pupilSize":0.8,"inner":"C8A3A6","nose":true,"chub":1,"tail":1,"id":"OLD","fur":"8E97A3"}"#
@@ -134,6 +136,78 @@ enum SelfTest {
             _ = trail
         }
         return ok
+    }
+
+    /// Everything only a husky does, and that nobody else does it.
+    private static func dogs(_ report: @escaping (String, Bool, String) -> Void, _ run: @escaping (Double, Follower, (Double, Int) -> MouseSample) -> Set<Act>, _ at: @escaping (CGFloat, CGFloat) -> MouseSample, _ fresh: @escaping () -> Follower) {
+        func check(_ n: String, _ b: Bool, _ note: String = "") { report(n, b, note) }
+        let husky = Style.husky, still: (Double, Int) -> MouseSample = { _, _ in at(500, 500) }
+        let wheel: (Double, Int) -> MouseSample = { _, i in var m = at(500, 500); m.otherClicks = i == 2 ? 1 : 0; return m }
+        let loud: (Double, Int) -> MouseSample = { _, i in var m = at(500, 500); m.volume = i == 2 ? 1 : nil; return m }
+        let creep: (Double, Int) -> MouseSample = { t, _ in at(500 + 60 * t, 500) }
+        func dog() -> Follower { let f = fresh(); f.anim.husky = true; return f }
+        func shown(_ dog: Bool, _ a: Act, _ t: Float) -> Animator { let x = Animator(); x.husky = dog; x.play(a); x.seek(t); return x }
+        func away(_ p: CGPoint) -> CGFloat { hypot(p.x - 500, p.y - 500) }
+
+        check("husky uses dog voice and no outline", husky.animal == .dog && husky.word == "WOOF!" && husky.outlineWidth == 0 && husky.id == "husky")
+        var mine = husky; mine.id = "X"; let copy = try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(mine))
+        check("a copy of the husky is still a husky", copy?.isHusky == true && Style.builtins.filter(\.isHusky).count == 1)
+        check("husky tilts", shown(true, .idle, 3).trick == .tilt); check("husky scratches", shown(true, .sit, 6).trick == .scratch && shown(true, .sit, 16).trick == .scratch); check("husky shakes", shown(true, .wake, 0.5).trick == .shake)
+        check("only the husky does", [1.5, 3, 6, 7.8].allSatisfy { shown(false, .sit, $0).trick == .none })
+        let dogToys = Set((0..<60).map { _ in Plaything.any.pick(husky: true) }), catToys = Set((0..<60).map { _ in Plaything.any.pick() })
+        check("surprise gives the husky a ball or a bone", dogToys == [.ball, .bone] && catToys.isDisjoint(with: dogToys))
+        check("each kind has its own toys", Plaything.yarn.fitting(husky: true) == .any && Plaything.bone.fitting(husky: false) == .any && Plaything.bone.fitting(husky: true) == .bone && Plaything.none.fitting(husky: true) == .none)
+        check("a petted husky wags and does not turn", shown(true, .purr, 1).spin == 0 && shown(false, .purr, 1).spin > 1)
+        let b = [Float(0), 0.12, 0.30, 0.48, 0.7].map(Animator.bark); check("husky barks twice and rests", b[0] == 0 && b[1] > 0.95 && b[2] == 0 && b[3] > 0.95 && b[4] == 0)
+
+        let flop = Animator(); flop.husky = true; flop.play(.roll); for _ in 0..<240 { flop.step(1 / 60) }
+        check("a husky ends on its back and plays dead", abs(cos(flop.pose.rollX) + 1) < 0.01 && flop.eyes == .closed && flop.pose.rollY == 0, "\(flop.pose.rollX)")
+        flop.play(.idle); for _ in 0..<90 { flop.step(1 / 60) }; check("and gets up again", abs(flop.pose.rollX) < 0.05 && abs(flop.pose.lift) < 0.5, "\(flop.pose.rollX) \(flop.pose.lift)")
+        check("full volume makes a husky howl", run(0.3, dog(), loud).contains(.howl)); check("but not a cat", !run(0.3, fresh(), loud).contains(.howl))
+        var f = dog(); _ = run(1.5, f) { _, i in var m = at(500, 500); m.scroll = i < 20 ? 4 : 0; return m }; check("a husky lies there after the wheel stops", f.anim.act == .roll)
+        _ = run(1.5, f, still); check("but not for ever", f.anim.act != .roll)
+        check("a husky digs at a wheel click", run(0.3, dog(), wheel).contains(.dig)); check("a cat taps with both paws", { let c = fresh(); c.ballOut = true; return run(0.3, c, wheel).contains(.bothPaws) && c.hunt == .none }())
+        f = dog(); _ = run(4, f) { _, i in var m = at(500, 500); m.other = true; m.otherClicks = i == 2 ? 1 : 0; return m }; check("and digs on while it is held", f.anim.act == .dig)
+        _ = run(1, f, still); check("until you let go", f.anim.act == .idle, f.anim.act.rawValue)
+        f = dog(); var s = run(3, f, creep); check("sniffs along when you move slowly", s.contains(.sniff) && f.anim.act == .sniff, f.anim.act.rawValue)
+        _ = run(1, f) { t, _ in at(680 + 700 * t, 500) }; check("and runs again when you are quick", f.anim.act == .run, f.anim.act.rawValue)
+        check("does not sniff in a hurry", !run(1, dog()) { t, _ in at(500 + 700 * t, 500) }.contains(.sniff)); check("a cat never sniffs", !run(3, fresh(), creep).contains(.sniff))
+
+        f = dog(); f.toy = .ball; var first: [Act: Double] = [:], talk: [Act] = [], tantrums = 0, before = Act.idle, flopped = false; let started = f.idle
+        for i in 0..<60 * 460 {
+            f.step(1 / 60, at(500, 500)); let now = f.anim.act
+            if now != before { if first[now] == nil { first[now] = started + Double(i) / 60 }; if now == .tantrum { tantrums += 1 } }
+            if let c = f.cue { talk.append(c) }
+            if now == .sleep, f.anim.t > 10, abs(abs(f.anim.pose.rollX) - 1.42) < 0.1 { flopped = true }
+            before = now
+        }
+        let y = first[.yawn] ?? 0, z = first[.sleep] ?? 0, w = first[.tantrum] ?? 0
+        check("yawns at 80 seconds, sleeps, and complains at 100", y > 79.5 && y < 81.8 && abs(z - y - 2) < 0.2 && abs(w - z - 18) < 0.2, "\(y) \(z) \(w)"); check("dreams on its side", flopped)
+        check("complains once and sleeps on", tantrums == 1 && f.anim.act == .sleep && talk == [.yawn, .tantrum], "\(tantrums) \(talk)")
+        _ = run(1, f) { _, _ in at(530, 500) }; check("until the mouse moves", f.anim.act != .sleep, f.anim.act.rawValue)
+        s = run(110, f) { _, _ in at(530, 500) }; check("and then all of it can happen again", s.contains(.yawn) && s.contains(.tantrum) && f.anim.act == .sleep)
+        s = run(100, dog()) { _, i in var m = at(500, 500); m.typed = i % 60 == 0; return m }; check("no tantrum while you type", !s.contains(.tantrum) && s.contains(.sleep))
+        f = fresh(); s = run(100, f, still); check("a cat just sleeps", !s.contains(.yawn) && !s.contains(.tantrum) && f.anim.act == .sleep && abs(f.anim.pose.rollX) < 0.01)
+
+        f = dog(); f.ballOut = true; f.ball = CGPoint(x: 1500, y: 200); s = run(12, f, wheel)
+        check("a wheel click fetches a ball that is out, however far", !s.contains(.dig) && s.contains(.run) && s.contains(.purr) && f.hunt == .none && away(f.ball) < 60, "\(f.ball)")
+        f = dog(); f.toy = .ball; _ = run(95, f, still); f.ballOut = true; f.ball = CGPoint(x: 800, y: 300); s = run(9, f, wheel)
+        check("even when it was asleep", s.contains(.purr) && abs(f.anim.pose.rollX) < 0.05 && away(f.ball) < 60, "\(f.ball)")
+        for (n, bx, by) in [("right", 950, 480), ("left", 60, 470), ("above", 520, 900), ("below", 480, 90), ("at its feet", 500, 495)] as [(String, CGFloat, CGFloat)] {
+            f = dog(); f.ball = CGPoint(x: 500, y: 500); f.fetch(); var held = 0.0, jumped: CGFloat = 0, old = f.pos, i = 0
+            while i < 60 * 14, f.hunt != .none {
+                let left = CGFloat(exp(-1.5 * Double(i) / 60))
+                if f.hunt == .chase { f.ball = CGPoint(x: bx + (500 - bx) * left, y: by + (500 - by) * left); f.ballSpeed = hypot(bx - 500, by - 500) * 1.5 * left }
+                f.step(1 / 60, at(500, 500)); if f.anim.carry { held += 1 / 60 }
+                jumped = max(jumped, hypot(f.pos.x - old.x, f.pos.y - old.y)); old = f.pos; i += 1
+            }
+            check("fetches the ball: \(n)", f.hunt == .none && held > 0.3 && !f.anim.carry && f.anim.act == .purr && away(f.ball) < 60 && jumped < 18, "held \(held) ball \(f.ball) step \(jumped) after \(i / 60) s")
+            _ = run(3, f, still); check("and is back with you: \(n)", f.anim.act != .purr && away(f.pos) < 40 && !f.anim.reach, "\(f.anim.act) \(f.gap)")
+        }
+        f = dog(); f.ball = CGPoint(x: 900, y: 500); f.fetch(); _ = run(1, f, still); f.stopFetch(); _ = run(1.5, f, still)
+        check("comes back when the ball is put away", away(f.pos) < 45 && !f.anim.reach && !f.anim.carry && f.anim.toyShow < 0.02, "\(f.gap)")
+        let ball = Yarn(); ball.toss(from: CGPoint(x: 300, y: 300)); ball.become(tennis: true, r: 7); ball.carry(true, CGPoint(x: 400, y: 350)); let hidden = !ball.moving
+        ball.carry(false, CGPoint(x: 450, y: 360)); check("the ball is put down where the mouth is", hidden && ball.present && ball.position == CGPoint(x: 450, y: 360) && ball.speed == 0); ball.remove()
     }
 
     /// Plays every reaction on screen with a scripted pointer, saving pictures of the overlay window only.
@@ -188,6 +262,8 @@ enum SelfTest {
                 m.look = k; m.selected = ["bear", "fox", "marmalade", "voltpaw", "midnight", "smoke"][tab]; m.language = l.id == "en" ? "fr" : "en"
                 shot(Studio(model: m, tab: tab), "\(l.id)-\(k.rawValue)-\(tab)", CGSize(width: 940, height: 730)) { m.language = l.id }       // switched while open
             } }
+            m.look = .yarn; m.selected = "husky"; for tab in [0, 5] { shot(Studio(model: m, tab: tab), "\(l.id)-husky-\(tab)", CGSize(width: 940, height: 730)) }
+            shot(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), "\(l.id)-menu-husky")
             m.selected = "frog"; shot(Studio(model: m, tab: 2), "\(l.id)-emoji", CGSize(width: 940, height: 730))
             for (k, id) in [(Look.yarn, "marmalade"), (.parts, "midnight")] { m.look = k; m.selected = id; shot(LanguagePicker(model: m) {}, "\(l.id)-picker-\(k.rawValue)"); shot(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), "\(l.id)-menu-\(k.rawValue)") }
             for s in [Style.builtins[0], Style.builtins[12], Style.builtins[17]] { if let i = Still.image(s, act: .meow, t: 0.5, scale: 2) { Still.png(i, "\(dir)/\(l.id)-says-\(s.id).png") } }
