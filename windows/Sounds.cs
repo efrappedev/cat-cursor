@@ -34,6 +34,7 @@ static class Sounds
     static readonly Dictionary<string, Wave> cache = new Dictionary<string, Wave>();
     static readonly Dictionary<string, DateTime> began = new Dictionary<string, DateTime>();
     static int playing;
+    static readonly Random dice = new Random();
 
     static Wave Load(string n)
     {
@@ -57,13 +58,15 @@ static class Sounds
     public static void Play(Act a, Animal animal, double volume)
     {
         var n = Name(a, animal); if (n == null) return;
+        var file = n;
         lock (began)    // holding a volume key must not stutter
         {
             if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;
             if (playing >= 6) return;
             began[n] = DateTime.UtcNow; playing++;
+            if (n == "voice-cat" && dice.Next(2) == 0) file = "voice-cat2";      // two meows, at random
         }
-        ThreadPool.QueueUserWorkItem(_ => { try { Out(n, volume); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
+        ThreadPool.QueueUserWorkItem(_ => { try { Out(file, volume); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
     }
     static bool Out(string n, double volume)
     {
