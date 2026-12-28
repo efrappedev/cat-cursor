@@ -25,6 +25,7 @@ sealed class Style
     public Accessory accessory = Accessory.none;
     public string accessoryColor = "D8392F";
     public float chub = 1, head = 1, ears = 1, tail = 1, fluff = 1;
+    public bool husky = false;      // markings, curled tail and open jaw; a saved copy keeps them
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
     public static string[] AnimalLabels => Enum.GetNames(typeof(Animal)).Select(n => Lang.L("animal." + n)).ToArray();
@@ -45,11 +46,13 @@ sealed class Style
         new Style { id = "puppy", name = "Puppy", animal = Animal.dog, pattern = Pattern.patches, fur = "FFF4E2", fur2 = "A86A3D", eye = "2A1B12", pupil = "1B110B", pupilSize = 0.9f, outline = "CDB79C", inner = "A86A3D", nose = true, accessory = Accessory.collar, accessoryColor = "3E8EDE", word = "WOOF!" },
         new Style { id = "santa", name = "Santa Paws", accessory = Accessory.santa },
         new Style { id = "frog", name = "Emoji", animal = Animal.picture, word = "RIBBIT!" },
+        new Style { id = "husky", name = "Husky", husky = true, animal = Animal.dog, pattern = Pattern.solid, fur = "505762", fur2 = "F8F8F5", eye = "8FD0F2", pupil = "151C24", pupilSize = 0.55f, outlineWidth = 0, inner = "ECA6AE", nose = true, tail = 1.15f, fluff = 1.75f, word = "WOOF!" },
     };
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.
     public string Title { get { var b = Builtins.FirstOrDefault(x => x.id == id); return b != null && b.name == name ? Lang.L("style." + id) : name; } }
     public string Says => Words.TryGetValue(word ?? "", out var k) ? Lang.L("word." + k) : word;
     static readonly Dictionary<string, string> Words = new Dictionary<string, string> { ["MEOW!"] = "meow", ["YIP!"] = "yip", ["SQUEAK!"] = "squeak", ["ROAR!"] = "roar", ["WOOF!"] = "woof", ["HEY!"] = "hey", ["RIBBIT!"] = "ribbit", ["ZAP!"] = "zap", ["FWOOSH!"] = "fwoosh", ["BRRR!"] = "brrr", ["BOOM!"] = "boom", ["POOF!"] = "poof", ["TA-DA!"] = "tada" };
+    public bool IsHusky => husky && animal == Animal.dog;
     public bool IsBuiltin => Builtins.Any(b => b.id == id);
     public Style Copy() => (Style)MemberwiseClone();
 

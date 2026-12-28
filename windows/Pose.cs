@@ -77,6 +77,21 @@ sealed class Animator
     public bool held;               // button still down: keep the paw on the ground
     public float rollAngle, rollSpeed = 5, loudness = 0.7f;
     float blinkAt = 2, twitchAt = 3;
+    public bool husky;              // pants, barks twice and curls its tail
+    public float pant;              // how far the tongue hangs out
+    bool Pants => husky && (act == Act.idle || act == Act.sit) && trick == Trick.none;
+    public enum Trick { none, tilt, scratch, shake }
+    /// What a husky does by itself inside the moves every animal has. Follows the clock of the move, so nothing else needs to know.
+    public Trick trick => !husky ? Trick.none : TrickAt(out _, out _);
+    Trick TrickAt(out float at, out float length)
+    {
+        float s = act == Act.sit ? t % 10 : t; at = length = 0;
+        bool In(float from, float to, out float a, out float l) { a = s - from; l = to - from; return a >= 0 && a < l; }
+        if (act == Act.idle && In(2.2f, 4.6f, out at, out length) || act == Act.sit && In(1.2f, 3.6f, out at, out length)) return Trick.tilt;
+        if (act == Act.sit && In(5, 7.2f, out at, out length)) return Trick.scratch;
+        if (act == Act.sit && In(7.4f, 8.2f, out at, out length) || act == Act.wake && In(0.15f, 0.9f, out at, out length)) return Trick.shake;
+        return Trick.none;
+    }
     public Plaything toys = Plaything.yarn, toy = Plaything.yarn;     // what it may play with, and the toy in use
     public float toyTime, toyShow;      // it pops in, and shrinks away when play stops
 
@@ -96,7 +111,7 @@ sealed class Animator
         if (a == Act.roll) rollAngle = 0;
         if (a == Act.play) toy = toys.Pick();
     }
-    public void seek(float x) { t = x; toyTime = x; toyShow = act == Act.play ? 1 : 0; time = x; phase = x * gait; rollAngle = x * rollSpeed; pose = target(); motion = default; }
+    public void seek(float x) { t = x; toyTime = x; toyShow = act == Act.play ? 1 : 0; time = x; phase = x * gait; rollAngle = x * rollSpeed; pose = target(); motion = default; pant = Pants ? 1 : 0; }
 
     public void step(float dt)
     {
@@ -107,6 +122,7 @@ sealed class Animator
         if (act == Act.play) toyTime = t;
         toyShow += ((act == Act.play ? 1 : 0) - toyShow) * (1 - (float)Math.Exp(-(act == Act.play ? 9 : 16) * dt));
         phase = frac(phase + gait * dt);
+        pant += ((Pants ? 1 : 0) - pant) * (1 - (float)Math.Exp(-12 * dt));
         if (act == Act.roll) rollAngle += rollSpeed * dt;
         if (time > blinkAt + 0.16f) blinkAt = time + (float)random(1.8, 4.5);
         if (time > twitchAt + 0.25f) twitchAt = time + (float)random(2.5, 6);
@@ -118,6 +134,7 @@ sealed class Animator
             case Act.sleep: case Act.sit: case Act.loading: rate = 11; break;
             case Act.play: rate = 24; break;
         }
+        if (trick == Trick.scratch || trick == Trick.shake) rate = 32;
         // Whole-body rotations wrap, so unwind them before blending back.
         if (act != Act.roll && abs(pose.rollY) > PI) { pose.rollY = wrapAngle(pose.rollY); motion.rollY = 0; }
         var goal = target();
@@ -132,6 +149,8 @@ sealed class Animator
     {
         get
         {
+            if (trick == Trick.scratch) return EyeMode.happy;
+            if (trick == Trick.shake) return EyeMode.closed;
             switch (act)
             {
                 case Act.sleep: return t > 0.8f ? EyeMode.closed : EyeMode.open;
@@ -153,6 +172,33 @@ sealed class Animator
         if (p < 0.55f) { return new V3(amp * (1 - 2 * p / 0.55f), 0, 0); }
         float q = (p - 0.55f) / 0.45f;
         return new V3(amp * (-1 + 2 * smooth(q)), 0, lift * sin(PI * q));
+    }
+
+    /// How open a husky's mouth is: two barks, in time with voice-dog.wav (0 and 0.28 s).
+    public static float Bark(float t) => t <= 0 ? 0 : t < .24f ? sin(PI * t / .24f) : t > .28f && t < .52f ? sin(PI * (t - .28f) / .24f) : 0;
+    void Dog(ref Pose p)
+    {
+        bool glad = act == Act.meow || act == Act.purr || act == Act.play;
+        if (act == Act.meow) { float k = Bark(t); p.head.z += 3 * (k - p.mouth); p.headPitch += .3f * (k - p.mouth); p.mouth = k; }
+        else if (Pants) { float k = sin(time * 8); p.mouth = .30f + .10f * k; p.squash += .012f * k; }
+        if (glad || act == Act.idle || act == Act.sit || act == Act.wake || act == Act.walk) { p.tailUp = .75f; p.tailCurl = .42f; p.tailSide = sin(time * (glad ? 9 : 4)) * (act == Act.walk ? .2f : .38f); p.tailSideCurl = 0; }
+        if (act == Act.purr) { float w = sin(time * 9 - 0.5f); p.hip.y = 4 * w; p.chest.y = -1.2f * w; p.head.y = -1.5f * w; }      // so happy that the hips wag along
+        switch (TrickAt(out float at, out float length))
+        {
+        case Trick.tilt:        // "what is that?": first one way, then the other
+            p.headRoll = (at < length * 0.5f ? 0.5f : -0.5f) * viewSide; p.head.y += p.headRoll * -5; p.headPitch += 0.08f; p.earBack = -0.12f;
+        break; case Trick.scratch:      // the hind leg nearest to you goes for the ear
+            float side = viewSide, beat = sin(at * 27);
+            p.head += new V3(-3, side * 4, -5); p.headRoll = -0.42f * side; p.headYaw += 0.25f * side; p.earBack = 0.35f + 0.25f * beat;
+            p.hip.y -= side * 2; p.squash += 0.015f * beat;
+            var paw = p.head + new V3(-9 + 2.5f * beat, side * 20, 2 + 4 * beat);
+            if (side > 0) p.hl = paw; else p.hr = paw;
+        break; case Trick.shake:        // from the nose to the tail, each part a little later
+            float k = sin(PI * clamp01(at / length)), w1 = at * 30;
+            p.headRoll = 0.75f * k * sin(w1); p.head.y += 3 * k * sin(w1); p.chest.y += 3 * k * sin(w1 - 0.9f); p.hip.y += 3 * k * sin(w1 - 1.8f);
+            p.earBack = 0.35f + 0.35f * k * sin(w1); p.tailSide = 0.8f * k * sin(w1 - 2.6f);
+        break;
+        }
     }
 
     Pose target() {
@@ -244,6 +290,7 @@ sealed class Animator
             if (time > blinkAt) { p.eyeOpen = 0; }
             if (time > twitchAt) { p.earBack += 0.3f; }
         }
+        if (husky) Dog(ref p);
         return p;
     }
 

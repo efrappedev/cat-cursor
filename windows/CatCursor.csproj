@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>Cat Cursor</AssemblyName>
+    <AssemblyName>Cat Cursor Husky</AssemblyName>
     <RootNamespace>CatCursor</RootNamespace>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>

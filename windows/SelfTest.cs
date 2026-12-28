@@ -68,6 +68,13 @@ static class SelfTest
         Check("hard shake sounds once", Cues(1.6, (t, i) => At(500 + 150 * Math.Sin(t * 2 * Math.PI * 4), 500)).SequenceEqual(new[] { Act.fall })); Check("moving and resting are silent", Cues(60, (t, i) => At(500 + Math.Min(400, 300 * t), 500)).Count == 0);
         var broken = Sounds.Broken(); Check("every sound is there", broken.Length == 0, string.Join(" ", broken));
         f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
+        var husky = Style.Builtins.Single(x => x.id == "husky");
+        Check("husky uses dog voice and no outline", husky.animal == Animal.dog && husky.word == "WOOF!" && husky.outlineWidth == 0);
+        var mine = husky.Copy(); mine.id = "X"; mine = Style.FromJson(mine.ToJson()); Check("a copy of the husky is still a husky", mine.IsHusky && !Style.Builtins.Single(x => x.id == "puppy").IsHusky);
+        Animator Sitting(bool dog, Act a0, float at) { var a1 = new Animator { husky = dog }; a1.play(a0); a1.seek(at); return a1; }
+        Check("husky tilts, scratches and shakes", Sitting(true, Act.idle, 3).trick == Animator.Trick.tilt && Sitting(true, Act.sit, 6).trick == Animator.Trick.scratch && Sitting(true, Act.sit, 16).trick == Animator.Trick.scratch && Sitting(true, Act.wake, .5f).trick == Animator.Trick.shake);
+        Check("only the husky does", new[] { 1.5f, 3, 6, 7.8f }.All(x => Sitting(false, Act.sit, x).trick == Animator.Trick.none));
+        Check("husky barks twice and rests", Animator.Bark(0) == 0 && Animator.Bark(.12f) > .95f && Animator.Bark(.26f) == 0 && Animator.Bark(.40f) > .95f && Animator.Bark(.7f) == 0);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
         var mac = Style.FromJson(js.Deserialize<Dictionary<string, object>>("{\"id\":\"X\",\"name\":\"From a Mac\",\"animal\":\"fox\",\"pattern\":2,\"accessory\":\"bow\",\"fluff\":2.4000000953674316,\"nose\":true,\"emoji\":\"\U0001F438\"}")); Check("opens a style made on a Mac", mac.animal == Animal.fox && mac.pattern == Pattern.tuxedo && mac.accessory == Accessory.bow && mac.nose);

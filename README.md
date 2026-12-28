@@ -23,6 +23,10 @@ Your mouse pointer, replaced by a little cat that runs after your mouse. Or a fo
 
 There is nothing else to install. The cat's icon sits next to the clock, and Control-Alt-Shift-C turns it on or off. To remove the app, quit it from that icon and delete the file.
 
+## The husky (this fork, Windows)
+
+This fork adds a **Husky** at the end of the **Styles** row. It pants, barks twice, tilts its head when you leave the mouse alone, scratches its ear, wags its hips when it is happy and shakes itself after a nap. Like any other character it can wear the Santa hat, a collar or a bow. The app is built as **Cat Cursor Husky.exe**: open the latest run under **Actions > Windows app** and download **windows** at the bottom.
+
 ## Turning it off
 
 The app asks for no permissions and never goes online. On a Mac, to turn the cat off, press Control-Option-Command-C or use its menu bar icon. Quitting brings your normal arrow back.
