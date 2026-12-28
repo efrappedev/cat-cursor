@@ -27,9 +27,9 @@ There is nothing else to install. The cat's icon sits next to the clock, and Con
 
 This fork adds a **Husky** at the end of the **Styles** row. It pants, barks with the voices of three real dogs ([credits](Sounds/CREDITS.md)), tilts its head when you leave the mouse alone, scratches its ear, howls when you turn the volume all the way up, plays dead when you scroll, digs when you click the wheel and the ball is put away, sniffs its way along when you move slowly, wags its hips when it is happy and shakes itself after a nap. **Throw the ball** (in the menu of the app's icon or in its window, or drag the ball and let go) and it runs after it, picks it up and brings it to your pointer. While the ball is out, clicking the wheel sends it to fetch the ball from wherever it lies. When it gets sleepy it yawns, runs in its dreams, and if nobody comes for 20 seconds it wakes up, throws a tantrum and goes back to sleep until you move the mouse. Left alone with **Surprise me** on, it picks up a **ball** or chews a **bone**; both belong to the husky alone, and the other characters keep their own toys. Like any other character it can wear the Santa hat, a collar or a bow.
 
-To get it, sign in to GitHub and open the latest green run under **Actions**:
+To get it, sign in to GitHub and open the latest run under **Actions**:
 
-- **Mac app**, for macOS 14 or later, Apple Silicon and Intel alike: download **mac** at the bottom, open **Cat-Cursor.zip** inside it and move **Cat Cursor** to Applications. It isn't signed, so the first time macOS refuses to open it: go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+- **Mac app**, for macOS 14 or later, Apple Silicon and Intel alike: pick a run whose **ready** job is green (the run itself can show a red cross just because GitHub had no Mac free for some of its tries), download **mac** at the bottom, open **Cat-Cursor.zip** inside it and move **Cat Cursor** to Applications. It isn't signed, so the first time macOS refuses to open it: go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
 - **Windows app**: download **windows** at the bottom and open **Cat Cursor Husky.exe**.
 
 ## Turning it off
