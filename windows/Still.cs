@@ -13,7 +13,7 @@ static class Still
     /// Draws the character as it is right now. (ox, oy) is the canvas point at the bottom left corner of the picture.
     public static void Live(Surface to, Animator a, Style s, float scale, float ox = 0, float oy = 0, bool bones = false)
     {
-        bool pic = s.animal == Animal.picture; a.husky = s.IsHusky; a.headSize = s.head;
+        bool pic = s.animal == Animal.picture; a.husky = s.IsRealDog; a.lab = s.IsLab; a.headSize = s.head;
         var f = Rig.Build(a.pose, s, a.heading + a.spin, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, pant: a.pant);
         if (pic) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
         if (!pic && !bones && !Effects.Active(a)) return;
@@ -23,7 +23,7 @@ static class Still
     public static Bitmap Image(Style s, Act act = Act.idle, float t = 0, float heading = -2.3f, float scale = 2, RectangleF? crop = null, float shadow = 1, bool bones = false, Func<Pose, Pose> tweak = null)
     {
         var r = crop ?? Whole; int w = Math.Max(1, (int)(r.Width * scale)), h = Math.Max(1, (int)(r.Height * scale));
-        var a = new Animator { heading = heading, husky = s.IsHusky }; if (act == Act.walk) a.gait = 1.6f; else if (act == Act.run) a.gait = 2.6f;
+        var a = new Animator { heading = heading, husky = s.IsRealDog, lab = s.IsLab, headSize = s.head }; if (act == Act.walk) a.gait = 1.6f; else if (act == Act.run) a.gait = 2.6f;
         a.play(act); a.seek(t);
         using (var to = new Surface(w, h))
         {
@@ -110,12 +110,13 @@ static class Still
             for (int n = 0; n < acts.Length; n++) for (int k = 0; k < 4; k++) Put(Image(B[0], acts[n].a, acts[n].t[k], scale: 1), n % 2 * 4 + k, n / 2);
             for (int k = 0; k < 8; k++) Put(Image(B[0], Act.walk, 0.2f, k * M.PI / 4, 1), k, 8);
             for (int k = 0; k < 8; k++) Put(Image(B[1], Act.walk, 0.2f, k * M.PI / 4, 1), k, 9);
-            for (int k = 0; k < 12; k++) Put(Image(B[k], k < 8 ? Act.idle : Act.sit, scale: 1), k % 8, 10 + k / 8);
-            for (int k = 0; k < 4; k++) Put(Image(B[k + 6], Act.walk, 0.2f, -0.6f, 1), 4 + k, 11);
+            for (int k = 0; k < B.Length; k++) Put(Image(B[k], k < 8 ? Act.idle : Act.sit, scale: 1), k % 8, 10 + k / 8);
+            for (int k = 0; k < 2; k++) Put(Image(B[k + 6], Act.walk, 0.2f, -0.6f, 1), 6 + k, 11);
             for (int k = 0; k < 8; k++) Put(Image(B[k + 2], new[] { Act.sit, Act.sleep, Act.meow, Act.run }[k % 4], k % 4 == 2 ? 0.3f : 1.5f, scale: 1, bones: k == 7), k, 12);
             var husky = Array.Find(B, x => x.id == "husky");
-            for (int k = 0; k < 4; k++) Put(Image(husky, Act.idle, k * .25f, scale: 1), k, 13);
-            for (int k = 0; k < 4; k++) Put(Image(husky, Act.meow, new[] { .12f, .26f, .40f, .9f }[k], scale: 1), 4 + k, 13);
+            for (int k = 0; k < 2; k++) Put(Image(husky, Act.idle, k * .25f, scale: 1), k, 13);
+            for (int k = 0; k < 2; k++) Put(Image(husky, Act.meow, new[] { .12f, .40f }[k], scale: 1), 2 + k, 13);
+            for (int k = 0; k < 4; k++) Put(Image(Style.LabStyle, new[] { Act.idle, Act.paw, Act.beg, Act.flop }[k], 1.5f, scale: 1), 4 + k, 13);
             sheet.Save(path, ImageFormat.Png);
         }
     }

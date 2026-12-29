@@ -81,6 +81,34 @@ static class SelfTest
         f = Fresh(); f.anim.husky = true; Check("full volume makes a husky howl", Go(0.3, f, (t, i) => { var m = At(500, 500); if (i == 2) m.volume = 1; return m; }).Contains(Act.howl)); f = Fresh(); Check("but not a cat", !Go(0.3, f, (t, i) => { var m = At(500, 500); if (i == 2) m.volume = 1; return m; }).Contains(Act.howl));
         f = Fresh(); f.anim.husky = true; s = Go(1.5, f, (t, i) => { var m = At(500, 500); if (i < 20) m.scroll = 4; return m; }); Check("a husky lies there after the wheel stops", f.anim.act == Act.roll); Go(1.5, f, (t, i) => At(500, 500)); Check("but not for ever", f.anim.act != Act.roll);
         Follower Dog() { var q = Fresh(); q.anim.husky = true; return q; }
+        {
+            Follower Lab() { var q = Dog(); q.anim.lab = true; return q; }
+            MouseSample Wheel(double t, int i) { var m = At(500, 500); m.otherClicks = i == 2 ? 1 : 0; return m; }
+            MouseSample Loud(double t, int i) { var m = At(500, 500); if (i == 2) m.volume = 1; return m; }
+            MouseSample Still(double t, int i) => At(500, 500);
+            var labStyle = Style.LabStyle; var savedLab = new System.Web.Script.Serialization.JavaScriptSerializer(); var labCopy = Style.FromJson(savedLab.Deserialize<Dictionary<string, object>>(savedLab.Serialize(labStyle.Copy().ToJson())));
+            Check("one labrador builtin, separate from the husky", Style.Builtins.Count(x => x.IsLab) == 1 && !labStyle.IsHusky && labStyle.IsRealDog && Array.IndexOf(Style.Builtins, labStyle) == Array.IndexOf(Style.Builtins, husky) + 1);
+            Check("a saved labrador stays a labrador", labCopy.IsLab && !labCopy.IsHusky && labCopy.Key == labStyle.Key);
+            Check("older styles still open", !Style.FromJson(new Dictionary<string, object> { ["animal"] = "dog" }).IsRealDog);
+            Check("new moves keep the old numbers", (int)Act.play == 22 && (int)Act.paw == 23 && (int)Act.beg == 24 && (int)Act.flop == 25 && Act.paw.Duration() == 2.6f && Act.beg.Duration() == 3.8f && Act.flop.Duration() == null);
+            var pawMoves = Go(0.3, Lab(), Wheel); var barkMoves = Go(0.3, Lab(), Loud);
+            Check("a labrador gives paw at a wheel click", pawMoves.Contains(Act.paw) && !pawMoves.Contains(Act.dig));
+            Check("a labrador barks at full volume", barkMoves.Contains(Act.meow) && !barkMoves.Contains(Act.howl));
+            var l = Lab(); l.ballOut = true; l.ball = new P2(1500, 200); var fetched = Go(12, l, Wheel);
+            Check("a labrador fetches the ball", fetched.Contains(Act.purr) && !fetched.Contains(Act.paw) && !fetched.Contains(Act.dig) && l.hunt == Follower.Hunt.none && M.hypot(l.ball.x - 500, l.ball.y - 500) < 60);
+            l = Lab(); var scrolled = Go(1.5, l, (t, i) => { var m = At(500, 500); m.scroll = i < 20 ? 4 : 0; return m; });
+            Check("a labrador stays flat after scrolling", scrolled.Contains(Act.flop) && !scrolled.Contains(Act.roll) && l.anim.act == Act.flop && l.anim.t > 1.4f);
+            Go(1.5, l, Still); Check("a labrador gets up again", l.anim.act != Act.flop && l.anim.pose.hip.z > 25);
+            l = Lab(); Go(4, l, (t, i) => { var m = Wheel(t, i); m.other = true; return m; });
+            Check("a labrador holds its paw up", l.anim.act == Act.paw && l.anim.trick == Animator.Trick.paw && l.anim.t < 1.82f);
+            Go(1.5, l, Still); Check("a labrador lowers its paw", l.anim.act == Act.idle, l.anim.act);
+            l = Lab(); int begs = 0; var labBefore = Act.idle; var labMoves = new HashSet<Act>();
+            for (int i = 0; i < 60 * 460; i++) { l.step(1 / 60.0, At(500, 500)); var a = l.anim.act; labMoves.Add(a); if (a == Act.beg && labBefore != a) begs++; labBefore = a; }
+            Check("a labrador begs once and sleeps on", begs == 1 && !labMoves.Contains(Act.tantrum) && l.anim.act == Act.sleep);
+            var huskyMoves = Go(110, Dog(), Still); huskyMoves.UnionWith(Go(0.3, Dog(), Wheel)); huskyMoves.UnionWith(Go(0.3, Dog(), Loud));
+            Check("a husky never uses labrador moves", !huskyMoves.Overlaps(new[] { Act.paw, Act.beg, Act.flop }));
+            foreach (var toy in new[] { Plaything.ball, Plaything.bone }) { l = Lab(); l.toy = toy; Go(18, l, Still); Check("a labrador plays with " + toy, l.anim.act == Act.play && l.anim.toy == toy); }
+        }
         f = Dog(); Check("a husky digs at a wheel click", Go(0.3, f, (t, i) => Still500((n, b) => b.m.otherClicks = n == 2 ? 1 : 0, i)).Contains(Act.dig) && !Does(0.3, Act.dig, (i, b) => b.m.otherClicks = i == 2 ? 1 : 0));
         f = Dog(); Go(4, f, (t, i) => { var m = At(500, 500); m.other = true; m.otherClicks = i == 2 ? 1 : 0; return m; }); Check("and digs on while it is held", f.anim.act == Act.dig); Go(1, f, (t, i) => At(500, 500)); Check("until you let go", f.anim.act == Act.idle, f.anim.act);
         f = Dog(); s = Go(3, f, (t, i) => At(500 + 60 * t, 500)); Check("sniffs along when you move slowly", s.Contains(Act.sniff) && f.anim.act == Act.sniff, f.anim.act); s = Go(1, f, (t, i) => At(680 + 700 * t, 500)); Check("and runs again when you are quick", f.anim.act == Act.run, f.anim.act);
@@ -203,12 +231,28 @@ static class SelfTest
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown }; var model = new Model(); model.set.sounds = false; model.Select("tuxedo");
         var s = new Studio(model); s.Show(); Exception bad = null; app.DispatcherUnhandledException += (o, e) => { bad = e.Exception; e.Handled = true; };
         void Wait(double secs) { var f = new DispatcherFrame(); var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(secs) }; t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); Dispatcher.PushFrame(f); }
+        step = "gallery arrows"; Wait(1.5); model.Select("midnight"); Wait(0.5);
+        Check("the row stops at its ends", Studio.ClampRow(-5, 100) == 0 && Studio.ClampRow(150, 100) == 100 && Studio.ClampRow(5, -20) == 0);
+        Check("a row starts with more on the right only", !s.RowBefore && s.RowAfter && s.RowEnd > 0);
+        s.ClickArrow(1); Wait(0.5); Check("an arrow moves the row", s.RowOffset > 2 && s.RowBefore);
+        for (int i = 0; i < 5; i++) s.ClickArrow(1); Wait(0.5); Check("the arrow stays a moment at the end", s.RowAfter);
+        Wait(0.7); Check("quick clicks reach the end", Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter);
+        s.ChooseStyle("midnight"); Wait(0.5); Check("choosing the first shows the start", s.RowOffset < 2 && !s.RowBefore && s.RowAfter);
+        s.ClickArrow(1); Wait(0.5); Check("the arrows still work after choosing", s.RowOffset > 2 && s.RowBefore);
+        s.ChooseStyle("labrador"); Wait(1.2); Check("choosing the last shows the end", Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter);
+        s.ClickArrow(-1); Wait(0.5); Check("the back arrow works after choosing", s.RowOffset < s.RowEnd - 2 && s.RowAfter);
+        s.WheelRow(9999); Wait(1.2); Check("the wheel brings it to the start", s.RowOffset < 2 && !s.RowBefore && s.RowAfter);
+        s.ClickArrow(1); Wait(0.06); s.WheelRow(9999); Wait(0.5); Check("the wheel cancels a slide", s.RowOffset < 2);
+        model.Select("labrador"); Wait(0.5);
+        Check("the labrador has its own move buttons", new[] { Act.paw, Act.beg, Act.flop, Act.play }.All(s.HasMove) && !new[] { Act.dig, Act.howl, Act.tantrum, Act.roll, Act.purr, Act.bothPaws }.Any(s.HasMove) && !s.HasPlayDead && s.HasBall);
+        model.Select("husky"); Check("the husky keeps its own buttons", !new[] { Act.paw, Act.beg, Act.flop }.Any(s.HasMove) && s.HasMove(Act.dig) && s.HasMove(Act.howl) && s.HasPlayDead && s.HasBall);
+        model.Select("tuxedo");
         Wait(1.5); s.Snap(Path.Combine(dir, "studio-style.png")); Shot(Path.Combine(dir, "studio-screen.png")); int steps = 0;
         foreach (var now in s.ClickEverything()) { step = now; Wait(0.06); steps++; if (now == "cursor tab") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-cursor.png")); } if (now == "style Emoji") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-emoji.png")); } if (bad != null) { Check(now, false, bad); break; } }
         Check("every button works", bad == null, steps + " presses");
         foreach (var l in Lang.All)
         {
-            step = "language " + l.id; model.Speak(l.id); var on = new[] { "bear", "fox", "marmalade", "santa", "midnight", "smoke" };
+            step = "language " + l.id; model.Speak(l.id); Check("the arrows speak " + l.id, s.RowWords); var on = new[] { "bear", "fox", "marmalade", "santa", "midnight", "smoke" };
             foreach (var look in new[] { "yarn", "parts" })
             {
                 s.Dress(look); for (int i = 0; i < 6; i++) { if (l.id != "en" && i != 5 && (look == "yarn") != (i % 2 == 0)) continue; model.Select(on[i]); s.OpenTab(i); Wait(0.2); s.Snap(Path.Combine(dir, l.id + "-" + look + "-" + i + ".png")); }

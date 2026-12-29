@@ -10,8 +10,9 @@ using System.Threading;
 static class Sounds
 {
     static readonly string[] Husky = { "voice-husky1", "voice-husky2", "voice-husky3" };     // real dogs, see Sounds/CREDITS.md
-    static int lastBark;
-    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).Concat(new[] { "voice-cat2" }).Concat(Husky).Concat(new[] { "howl", "dig", "yawn", "tantrum" }).ToArray();
+    static readonly string[] Lab = { "voice-lab1", "voice-lab2", "voice-lab3" };
+    static int lastBark, lastLab;
+    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).Concat(new[] { "voice-cat2" }).Concat(Husky).Concat(Lab).Concat(new[] { "howl", "dig", "yawn", "tantrum" }).ToArray();
     static string Name(Act a, Animal n)
     {
         switch (a)
@@ -58,7 +59,7 @@ static class Sounds
             }
         }
     }
-    public static void Play(Act a, Animal animal, double volume, bool husky = false)
+    public static void Play(Act a, Animal animal, double volume, bool husky = false, bool lab = false)
     {
         var n = Name(a, animal); if (n == null || husky && a == Act.purr) return; bool bark = husky && a == Act.meow;
         var file = n;
@@ -68,7 +69,8 @@ static class Sounds
             if (playing >= 6) return;
             began[n] = DateTime.UtcNow; playing++;
             if (n == "voice-cat" && dice.Next(2) == 0) file = "voice-cat2";      // two meows, at random
-            if (bark) { lastBark = (lastBark + 1 + dice.Next(Husky.Length - 1)) % Husky.Length; file = Husky[lastBark]; }      // at random, but never the same bark twice in a row
+            if (lab && a == Act.meow) { lastLab = (lastLab + 1 + dice.Next(Lab.Length - 1)) % Lab.Length; file = Lab[lastLab]; }
+            else if (bark) { lastBark = (lastBark + 1 + dice.Next(Husky.Length - 1)) % Husky.Length; file = Husky[lastBark]; }      // at random, but never the same bark twice in a row
         }
         ThreadPool.QueueUserWorkItem(_ => { try { Out(file, volume); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
     }

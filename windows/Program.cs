@@ -109,7 +109,7 @@ sealed class Tray : NativeWindow, IDisposable
         var styles = new ToolStripMenuItem(Lang.L("menu.style")); ((ToolStripDropDownMenu)styles.DropDown).ImageScalingSize = new Size(28, 28);
         foreach (var s in model.All) { string id = s.id; styles.DropDownItems.Add(new ToolStripMenuItem(s.Title.Replace("&", "&&"), Studio.ThumbPicture(s, 56), (o, e) => model.Select(id)) { Checked = id == model.Current.id }); }
         l.Add(styles);
-        string ball = model.Current.IsHusky ? "menu.ball" : "menu.yarn"; Add(Lang.L(ball + (overlay.HasYarn ? "Away" : "Throw")), overlay.ToggleYarn, ok: model.set.enabled);
+        string ball = model.Current.IsRealDog ? "menu.ball" : "menu.yarn"; Add(Lang.L(ball + (overlay.HasYarn ? "Away" : "Throw")), overlay.ToggleYarn, ok: model.set.enabled);
         Add(Lang.L("menu.sounds"), () => { model.set.sounds = !model.set.sounds; model.SaveSoon(); model.Sound(Act.meow); }, model.set.sounds); l.Add(new ToolStripSeparator());
         Add(Lang.L("menu.customize"), OpenStudio); Add(Lang.L("menu.quit"), app.Shutdown);
     }

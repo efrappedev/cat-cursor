@@ -154,21 +154,21 @@ sealed class Follower
         }
         else if (m.leftClicks > 0) Hit(Act.leftPaw);
         else if (m.rightClicks > 0) Hit(Act.rightPaw);
-        else if (m.otherClicks > 0) { if (anim.husky && ballOut) Fetch(); else Hit(anim.husky ? Act.dig : Act.bothPaws); }        // a husky fetches the ball, wherever it lies, and digs when there is none
+        else if (m.otherClicks > 0) { if (anim.husky && ballOut) Fetch(); else Hit(anim.lab ? Act.paw : anim.husky ? Act.dig : Act.bothPaws); }        // a husky fetches the ball, wherever it lies, and digs when there is none
         else if (dragging) anim.play(Act.drag);
         else if (m.volume is float v)
         {
-            if (anim.husky && v > 0.995f) Hit(Act.howl);        // all the way up: that calls for a howl
+            if (anim.husky && !anim.lab && v > 0.995f) Hit(Act.howl);        // all the way up: that calls for a howl
             else
             {
             anim.loudness = v; bool again = act == Act.meow; Hit(Act.meow);
             if (again) anim.step(0.13f);        // already talking: skip the pop-in
             }
         }
-        else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake || act == Act.howl || act == Act.dig || act == Act.yawn || act == Act.tantrum) && dist > 70 * k)) { }
-        else if (scrollIdle < (anim.husky && !moving ? 1.8 : 0.32) && (Math.Abs(m.scroll) > 0 || act == Act.roll))
+        else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake || act == Act.howl || act == Act.dig || act == Act.yawn || act == Act.tantrum || act == Act.paw || act == Act.beg) && dist > 70 * k)) { }
+        else if (scrollIdle < (anim.husky && !moving ? 1.8 : 0.32) && (Math.Abs(m.scroll) > 0 || act == Act.roll || act == Act.flop))
         {
-            if (act != Act.roll) cue = Act.roll; anim.play(Act.roll);
+            if (!anim.lab && act != Act.roll) cue = Act.roll; anim.play(anim.lab ? Act.flop : Act.roll);
             if (m.scroll != 0) anim.rollUntil = anim.t + 0.32f;     // a husky stays on its back for a moment when the wheel stops
         }
         else if (moving)
@@ -182,7 +182,7 @@ sealed class Follower
         {
             if (!anim.husky) anim.play(Act.sleep);
             else if (!yawned && act != Act.sleep) { yawned = true; Hit(Act.yawn); }
-            else if (act == Act.sleep && !sulked && anim.t > 18 && calm > 20) { sulked = true; Hit(Act.tantrum); }     // enough of being ignored! Once, and then it sleeps until the mouse moves
+            else if (act == Act.sleep && !sulked && anim.t > 18 && calm > 20) { sulked = true; Hit(anim.lab ? Act.beg : Act.tantrum); }     // enough of being ignored! Once, and then it sleeps until the mouse moves
             else anim.play(Act.sleep);
         }
         else if (toy != Plaything.none && calm > playFrom)

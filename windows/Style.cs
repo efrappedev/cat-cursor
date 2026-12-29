@@ -25,6 +25,7 @@ sealed class Style
     public Accessory accessory = Accessory.none;
     public string accessoryColor = "D8392F";
     public float chub = 1, head = 1, ears = 1, tail = 1, fluff = 1;
+    public bool labrador = false;   // golden shading, hanging ears and an otter tail
     public bool husky = false;      // markings, curled tail and open jaw; a saved copy keeps them
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
@@ -32,6 +33,8 @@ sealed class Style
     public static string[] PatternLabels => Enum.GetNames(typeof(Pattern)).Select(n => Lang.L("pattern." + n)).ToArray();
     public static string[] AccessoryLabels => Enum.GetNames(typeof(Accessory)).Select(n => Lang.L("wear." + n)).ToArray();
     public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!" }[(int)a];
+
+    public static readonly Style LabStyle = new Style { id = "labrador", name = "Labrador", animal = Animal.dog, pattern = Pattern.solid, fur = "F0D9AC", fur2 = "FFF9EC", eye = "80501F", pupil = "1D110B", pupilSize = 0.62f, eyeSize = 0.92f, outlineWidth = 0, inner = "C98F55", nose = true, chub = 1.02f, head = 0.96f, ears = 1.16f, tail = 0.5f, word = "WOOF!", labrador = true };
 
     public static readonly Style[] Builtins = {
         new Style { id = "midnight" },
@@ -47,12 +50,15 @@ sealed class Style
         new Style { id = "santa", name = "Santa Paws", accessory = Accessory.santa },
         new Style { id = "frog", name = "Emoji", animal = Animal.picture, word = "RIBBIT!" },
         new Style { id = "husky", name = "Husky", husky = true, animal = Animal.dog, pattern = Pattern.solid, fur = "505762", fur2 = "F8F8F5", eye = "8FD0F2", pupil = "151C24", pupilSize = 0.55f, outlineWidth = 0, inner = "ECA6AE", nose = true, tail = 1.15f, fluff = 1.75f, word = "WOOF!" },
+        LabStyle,
     };
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.
     public string Title { get { var b = Builtins.FirstOrDefault(x => x.id == id); return b != null && b.name == name ? Lang.L("style." + id) : name; } }
     public string Says => Words.TryGetValue(word ?? "", out var k) ? Lang.L("word." + k) : word;
     static readonly Dictionary<string, string> Words = new Dictionary<string, string> { ["MEOW!"] = "meow", ["YIP!"] = "yip", ["SQUEAK!"] = "squeak", ["ROAR!"] = "roar", ["WOOF!"] = "woof", ["HEY!"] = "hey", ["RIBBIT!"] = "ribbit", ["ZAP!"] = "zap", ["FWOOSH!"] = "fwoosh", ["BRRR!"] = "brrr", ["BOOM!"] = "boom", ["POOF!"] = "poof", ["TA-DA!"] = "tada" };
     public bool IsHusky => husky && animal == Animal.dog;
+    public bool IsLab => labrador && animal == Animal.dog;
+    public bool IsRealDog => IsHusky || IsLab;        // moves like a dog, with an open jaw and a tongue
     public bool IsBuiltin => Builtins.Any(b => b.id == id);
     public Style Copy() => (Style)MemberwiseClone();
 

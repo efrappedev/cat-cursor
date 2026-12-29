@@ -71,7 +71,7 @@ sealed class Overlay
     public void ToggleYarn() => todo.Enqueue(() => { if (yarn.Present) { yarn.Remove(); follower.StopFetch(); } else Throw(); });
 
     public void TossYarn() => todo.Enqueue(Throw);
-    void Throw() { yarn.Toss(); follower.StopFetch(); if (model.Current.IsHusky) follower.Fetch(); }
+    void Throw() { yarn.Toss(); follower.StopFetch(); if (model.Current.IsRealDog) follower.Fetch(); }
 
     static bool Down(int key) => (Native.GetAsyncKeyState(key) & 0x8000) != 0;
 
@@ -118,8 +118,8 @@ sealed class Overlay
                 if (typed && !deaf && model.set.hideTyping && follower.idle > 0.3) typing = true;
                 ears.left = ears.right = ears.other = ears.events = 0; ears.scroll = 0;
 
-                double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = Toys.Read(model.set.toy).For(model.Current.IsHusky);
-                bool dog = model.Current.IsHusky; yarn.tennis = dog; yarn.R = dog ? Math.Max(7, 9 * k) : 17;
+                double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = Toys.Read(model.set.toy).For(model.Current.IsRealDog);
+                bool dog = model.Current.IsRealDog; follower.anim.husky = dog; follower.anim.lab = model.Current.IsLab; yarn.tennis = dog; yarn.R = dog ? Math.Max(7, 9 * k) : 17;
                 if (yarn.Flung() && dog) follower.Fetch();
                 follower.ballOut = dog && yarn.Present;
                 {
@@ -129,7 +129,7 @@ sealed class Overlay
                 bool carried = follower.anim.carry; var was = follower.pos; follower.step(dt, m);
                 if (follower.hunt == Follower.Hunt.grab && !carried) yarn.Rest();
                 if (follower.anim.carry || carried) { if (follower.anim.carry) follower.ball = follower.pos; yarn.Carry(follower.anim.carry, follower.ball.x * S, -follower.ball.y * S); }
-                if (script == null && follower.cue is Act cue && (fade > 0.3 || cue != Act.yawn && cue != Act.tantrum)) model.Sound(cue);
+                if (script == null && follower.cue is Act cue && (fade > 0.3 || cue != Act.yawn && cue != Act.tantrum && cue != Act.beg)) model.Sound(cue);
                 if (follower.idle < 0.05 || deaf || follower.calm > 30 && follower.anim.act == Act.play) typing = false;     // long over: come back and play
 
                 // The arrow becomes the dot. Asked again now and then, because Windows reloads its pointers when the theme changes.
@@ -149,7 +149,7 @@ sealed class Overlay
                 yarn.Step(dt, at, m.left, S); HasYarn = yarn.Present;
 
                 // Napping costs next to nothing: drop the frame rate when little is happening.
-                bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !yarn.Moving && follower.hunt == Follower.Hunt.none && follower.anim.act != Act.play && follower.anim.act != Act.yawn && follower.anim.act != Act.tantrum;
+                bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !yarn.Moving && follower.hunt == Follower.Hunt.none && follower.anim.act != Act.play && follower.anim.act != Act.yawn && follower.anim.act != Act.tantrum && follower.anim.act != Act.beg && follower.anim.act != Act.flop && follower.anim.act != Act.paw;
                 if (script != null) Thread.Sleep(8);
                 else if (follower.anim.act == Act.sleep && follower.idle > 45 || fade < 0.01) Thread.Sleep(dog && fade > 0.01 ? 30 : 55);        // paws that run in a dream need more frames
                 else if (quiet) Thread.Sleep(26);

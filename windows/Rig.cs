@@ -17,7 +17,7 @@ struct Uniforms
     public V4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc;
     public V4 p1;       // pattern, outline width, eye mode, eye open
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
-    public V4 p3;       // shadow alpha, pupil size, animal, unused
+    public V4 p3;       // shadow alpha, pupil size, animal, dog kind and tongue
 }
 enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
 
@@ -97,8 +97,8 @@ sealed class Rig
         Add(pose.chest, cr * 0.92f, neckEnd, 13 * hs, Part.neck, 9, dorsal);
         float R = 19 * hs;
         Add(H(-1.5f, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, Part.head, 8, U);
-        bool fox = s.animal == Animal.fox, husky = s.IsHusky;
-        if (fox || s.animal == Animal.dog) Add(H(8, 0, -6), 10 * hs, H(fox ? 23 : husky ? 22 : 19, 0, -7), (fox ? 3.2f : husky ? 6.4f : 7) * hs, Part.muzzle, 5, U);
+        bool fox = s.animal == Animal.fox, husky = s.IsRealDog, lab = s.IsLab;
+        if (fox || s.animal == Animal.dog) Add(H(8, 0, -6), (lab ? 12 : 10) * hs, H(fox ? 23 : lab ? 20.2f : husky ? 22 : 19, 0, -7), (fox ? 3.2f : lab ? 8.6f : husky ? 6.4f : 7) * hs, Part.muzzle, 5, U);
         if (s.animal == Animal.bear) Add(H(8, 0, -6), 9 * hs, H(15, 0, -6), 7 * hs, Part.muzzle, 3, U);
 
         // Ears
@@ -113,6 +113,12 @@ sealed class Rig
                 Add(mid, 7.2f, tip, 3.6f, Part.ear, 3, F, 0.5f, 1, side);
             }
             else if (s.animal == Animal.bear) Add(H(-2, side * 12, 12), 7 * e, H(-3 - 4 * back, side * 14, 17), 7 * e, Part.ear, 2, F, side: side);
+            else if (s.animal == Animal.dog && lab)
+            {   // Set level with the brow, folded forward and hanging flat against the cheek: a soft triangle.
+                V3 fold = H(-3 - 4 * back, side * 19.5f, 8 + 2 * back), tip = H(2.5f - 12 * back, side * (20 + 3 * back), -5 * e);
+                Add(H(-3, side * 12.5f, 13), 5, fold, 7.2f, Part.ear, 4, F, t1: 0.45f, side: side);
+                Add(fold, 7.2f, tip, 4.4f * e, Part.ear, 2, F, t0: 0.45f, side: side);
+            }
             else if (s.animal == Animal.dog && !husky)
             {
                 Add(H(-2, side * 13, 12), 6, H(-3 - 6 * back, side * 20, 6), 7.5f * e, Part.ear, 3, F, t1: 0.5f, side: side);
@@ -140,14 +146,14 @@ sealed class Rig
         }
         else
         {
-            const int n = 18; float seg = 60 * s.tail * (husky ? 0.70f : 1) * (1 - pose.tuck * 0.55f) / n;
-            float Rad(float t) => 5.2f - 2.2f * t + (s.fluff - 1) * 4.2f * sin(PI * min(1, 0.12f + t * 0.86f)) + (t == 0 ? 0.8f : 0);
+            const int n = 18; float seg = (lab ? 45 : husky ? 42 : 60) * s.tail * (1 - pose.tuck * 0.55f) / n;
+            float Rad(float t) => lab ? 4.9f - 2.5f * t * t - 0.4f * t : 5.2f - 2.2f * t + (s.fluff - 1) * 4.2f * sin(PI * min(1, 0.12f + t * 0.86f)) + (t == 0 ? 0.8f : 0);
             for (int i = 0; i < n; i++)
             {
                 var q = tp + new V3(-cos(el) * cos(sd), cos(el) * sin(sd), sin(el)) * seg;
                 if (!rolling) q.z = max(q.z, 4.5f);
                 float t0 = (float)i / n, t1 = (float)(i + 1) / n;
-                Add(tp, Rad(t0), q, Rad(t1), Part.tail, i == 0 ? 7 : 1.5f, new V3(-1, 0, 0), t0, t1);
+                Add(tp, Rad(t0), q, Rad(t1), Part.tail, i == 0 ? (lab ? 5 : 7) : lab ? 0.8f : 1.5f, new V3(-1, 0, 0), t0, t1);
                 tp = q; tail.Add(Flat(q));
                 // Curls more towards the tip, with a slow wave running down it.
                 float w = (float)i / (n - 1), share = 7f / n * (0.55f + 0.9f * w);
@@ -188,7 +194,7 @@ sealed class Rig
         o.u.line = new V4(Line(fur.x), Line(fur.y), Line(fur.z), 1);
         o.u.p1 = new V4((int)s.pattern, 3.4f * s.outlineWidth, (int)eyes, pose.eyeOpen);
         o.u.p2 = new V4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize);
-        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, husky ? 2 + min(1, pant) : 0);      // 2 to 3: a husky, and how far its tongue hangs
+        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, husky ? (lab ? 4 : 2) + min(1, pant) : 0);      // 2 to 3: husky, 4 to 5: labrador, and how far its tongue hangs
         o.u.view.z = o.prims.Count; o.u.view.w = time;
         o.head = new V2(hc.x, hc.y); o.earTop = new V2(hc.x, max(Flat(H(-4, 13, 38)).y, Flat(H(-4, -13, 38)).y));
         o.paw = Flat(V3.Mix(pose.fl, pose.fr, clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5f)) + new V3(5, 0, -4));

@@ -200,7 +200,7 @@ static class Toys
         var s = a.toy.At(a.toyTime); bool bone = a.toy == Plaything.bone; float grip = bone ? 14 : 16; if (s.hold > 0) s.p = V3.Mix(s.p, Mouth(a, s.slide, grip), s.hold); float h = a.heading, k = a.toyShow;
         PointF On(V3 v) => new PointF(120 + v.x * cos(h) - v.y * sin(h), 58 + (v.x * sin(h) + v.y * cos(h)) * 0.42f + v.z * 0.9075f);
         PointF p = On(s.p), low = On(new V3(s.p.x, s.p.y, 0)); float far = max(0.4f, 1 - s.p.z / 90), w = a.toy == Plaything.fish || a.toy == Plaything.bone ? 26 : a.toy == Plaything.ball ? 15 : 19;
-        using (var b = new SolidBrush(Color.FromArgb((int)(clamp01(0.15f * k * far) * 255), 0, 0, 0))) g.FillEllipse(b, low.X - w / 2 * far + 2, low.Y - 4, w * far, 6.5f * far);
+        using (var b = new SolidBrush(Color.FromArgb((int)(clamp01(0.15f * k * far * (a.lab && a.toy == Plaything.ball ? 1 - s.hold : 1)) * 255), 0, 0, 0))) g.FillEllipse(b, low.X - w / 2 * far + 2, low.Y - 4, w * far, 6.5f * far);
         if (a.toy == Plaything.feather)     // the string goes up and fades
         {
             var top = new PointF(120 + (p.X - 120) * 0.45f, Rig.CanvasH - 4); PointF Q(float q) => new PointF(p.X + (top.X - p.X) * q * q, p.Y + (top.Y - p.Y) * q);
@@ -220,7 +220,7 @@ static class Toys
             PointF l = On(Mouth(a, 10, grip)), r = On(Mouth(a, -10, grip)); float dx = l.X - r.X, dy = l.Y - r.Y; if (dx < 0) { dx = -dx; dy = -dy; }
             g.RotateTransform((float)Math.Atan2(dy, max(dx, 1)) * 57.29578f); g.ScaleTransform(clamp((float)Math.Sqrt(dx * dx + dy * dy) / 20, 0.72f, 1), 1);
         }
-        else g.RotateTransform(s.turn * (cos(h) <= 0 ? -1 : 1) * 57.29578f); a.toy.Paint(g, a.toyTime); g.Restore(st);
+        else g.RotateTransform(s.turn * (cos(h) <= 0 ? -1 : 1) * 57.29578f); a.toy.Paint(g, a.toyTime, a.lab && s.hold > 0.5f); g.Restore(st);
         if (lip != null) using (var n = Round(Style.Rgb("1F1417"), 0.75f)) g.DrawLines(n, lip);
     }
     static Pen Round(Color c, float w) => new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
@@ -231,7 +231,7 @@ static class Toys
     static GraphicsPath Curve(PointF a, PointF b, PointF c, PointF d) { var p = new GraphicsPath(); p.AddBezier(a, b, c, d); return p; }
 
     /// One toy around (0, 0), about 26 units wide.
-    public static void Paint(this Plaything toy, Graphics g, float t)
+    public static void Paint(this Plaything toy, Graphics g, float t, bool heldLab = false)
     {
         var all = new List<GraphicsPath>(); GraphicsPath Keep(GraphicsPath p) { all.Add(p); return p; }
         void Edge(params GraphicsPath[] l) { using (var n = Round(Style.Rgb("FAFAF7"), 3.6f)) foreach (var p in l) g.DrawPath(n, p); }
@@ -262,7 +262,7 @@ static class Toys
             }
             case Plaything.ball:
             {
-                var o = Keep(Oval(0, 0, 7, 7)); Edge(o); Fill(o, "C9DE3C"); var st = g.Save(); g.SetClip(o, CombineMode.Intersect);
+                var o = Keep(Oval(0, 0, 7, 7)); if (heldLab) { using (var b = new SolidBrush(Style.Rgb("8FA02A"))) g.FillPath(b, Keep(Oval(0, 0, 7.5f, 7.5f))); } else Edge(o); Fill(o, "C9DE3C"); var st = g.Save(); g.SetClip(o, CombineMode.Intersect);
                 Line(Keep(Arc(P(-7, 5), P(0, 0.5f), P(-5, -7))), "FFFFFF", 1.3f); Line(Keep(Arc(P(7, -5), P(0, -0.5f), P(5, 7))), "FFFFFF", 1.3f); g.Restore(st); break;
             }
             case Plaything.bone:
@@ -306,7 +306,7 @@ static class Toys
             g.Clear(Style.Rgb("F4F4F2"));
             for (int n = 0; n < 6; n++)
             {
-                var a = new Animator { heading = n % 2 == 0 ? -2.35f : -0.8f, toys = Real[n] }; a.play(Act.play); var s = n > 3 ? Style.Builtins.First(x => x.IsHusky) : Style.Builtins[new[] { 1, 0, 8, 4 }[n]]; a.husky = s.IsHusky;
+                var a = new Animator { heading = n % 2 == 0 ? -2.35f : -0.8f, toys = Real[n] }; a.play(Act.play); var s = n > 3 ? Style.Builtins.First(x => x.IsHusky) : Style.Builtins[new[] { 1, 0, 8, 4 }[n]]; a.husky = s.IsRealDog; a.lab = s.IsLab;
                 for (int k = 0; k < cols; k++) { for (int i = 0; i < 21; i++) a.step(1 / 60f); using (var to = new Surface(cw, chh)) { Still.Live(to, a, s, cw / 240f); Native.GdiFlush(); g.DrawImage(to.bmp, k % 9 * cw, (n * 2 + k / 9) * chh); } }
             }
             o.Save(path, ImageFormat.Png);

@@ -54,16 +54,21 @@ sealed class Studio : Window
   </Style>
 </ResourceDictionary>");
 
-    readonly Model model; readonly Animator anim = new Animator(); Act act = Act.idle; bool bones, filling, kind; int tab;
+    readonly Model model; readonly Animator anim = new Animator(); Act act = Act.idle; bool bones, filling; int kind, tab;
     readonly Image stage = new Image { Stretch = Stretch.Fill }, badge = new Image { Width = 36, Height = 36, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel side = new StackPanel { Margin = new Thickness(14) }, gallery = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 20, 14) };
     readonly ScrollViewer shelf = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, panel = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly PlaySwitch power; readonly Button bone, delete; readonly Button[] tabs = new Button[Tabs.Length]; readonly Border card; readonly Popup talk = new Popup { StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade, Placement = PlacementMode.Bottom }; DateTime hushed; readonly List<Button> looks = new List<Button>();
     static readonly string[,] Names = { { "edit.coat", "coat" }, { "edit.face", "pupilSize" }, { "edit.shape", "ears" }, { "edit.extras", "extras" }, { "edit.sticker", "edge" }, { "tab.cursor", "size" } }; static readonly int[] Tabs = { 0, 1, 2, 3, 4, 5 };
-    readonly Button dead, toss;       // only for the husky
-    static readonly Act[] Dogs = { Act.scratch, Act.howl, Act.dig, Act.sniff, Act.yawn, Act.tantrum }, Others = { Act.purr, Act.roll, Act.bothPaws };
+    readonly Button dead, toss;       // play dead for the husky, a ball for either dog
+    static readonly Act[] Dogs = { Act.scratch, Act.howl, Act.dig, Act.sniff, Act.yawn, Act.tantrum }, Others = { Act.purr, Act.roll, Act.bothPaws }, Labs = { Act.paw, Act.beg, Act.flop };
     readonly Dictionary<Act, Button> moves = new Dictionary<Act, Button>();
     WriteableBitmap frame; Surface canvas; TimeSpan last; string shown = "", listed = "", form = ""; Button globe; readonly DispatcherTimer sign = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.3) }; readonly TextBlock turn; readonly List<Button> pills = new List<Button>(); readonly List<Action> words = new List<Action>();
+
+    readonly Button back, more;
+    readonly DispatcherTimer slide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1 / 60.0) };
+    readonly System.Diagnostics.Stopwatch rowClock = System.Diagnostics.Stopwatch.StartNew();
+    double? goal; double rowFrom, rowAt, held; bool arrowSlide, closed;
 
     public Studio(Model m, int firstTab = 0)
     {
@@ -113,15 +118,74 @@ sealed class Studio : Window
         var bar = new DockPanel { Margin = new Thickness(20, 12, 20, 8), LastChildFill = false };
         var styles = new TextBlock { FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center }; words.Add(() => styles.Text = L("gallery.title")); bar.Children.Add(styles);
         foreach (var b in new[] { delete, Pill("gallery.copy", model.Duplicate), Pill("gallery.surprise", () => model.Add(Skin.Surprise())) }) { b.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(b, Dock.Right); bar.Children.Add(b); }
-        shelf.Content = gallery; shelf.PreviewMouseWheel += (o, e) => { shelf.ScrollToHorizontalOffset(shelf.HorizontalOffset - e.Delta); e.Handled = true; };
-        var foot = new StackPanel(); foot.Children.Add(bar); foot.Children.Add(shelf);
+        back = Arrow("gallery.back", -1); more = Arrow("gallery.more", 1);
+        shelf.Content = gallery;
+        shelf.RequestBringIntoView += (o, e) => e.Handled = true;
+        shelf.ScrollChanged += (o, e) => RowLook(); shelf.SizeChanged += (o, e) => RowLook(); gallery.SizeChanged += (o, e) => RowLook();
+        slide.Tick += (o, e) => RowStep();
+        var strip = new Grid(); strip.Children.Add(shelf); strip.Children.Add(back); strip.Children.Add(more); strip.PreviewMouseWheel += (o, e) => { WheelRow(e.Delta); e.Handled = true; };
+        var foot = new StackPanel(); foot.Children.Add(bar); foot.Children.Add(strip);
 
         var all = new DockPanel(); DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom); all.Children.Add(head); all.Children.Add(foot); all.Children.Add(mid); Content = all;
         sign.Tick += (o, e) => { sign.Stop(); Icon = Source(Still.AppIcon(model.Current, 128)); };       // the taskbar icon follows once things settle
         Speak(); Play(Act.idle); Tab(tab); Refresh();
         model.Changed += Refresh; model.Toggled += Refresh; model.Spoke += Speak; CompositionTarget.Rendering += Tick;
-        Closed += (o, e) => { model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false; canvas?.Dispose(); model.Save(); };
+        Closed += (o, e) => { model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); closed = true; slide.Stop(); goal = null; talk.IsOpen = false; canvas?.Dispose(); model.Save(); };
     }
+
+    Button Arrow(string key, int way)
+    {
+        var b = Bare(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Child = new TextBlock { Text = way < 0 ? "‹" : "›", FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -4, 0, 0) }, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.3 } }, () => PageRow(way));
+        b.HorizontalAlignment = way < 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right; b.VerticalAlignment = VerticalAlignment.Center; b.Margin = new Thickness(6, 0, 6, 16); b.Visibility = Visibility.Collapsed;
+        words.Add(() => { b.ToolTip = L(key); AutomationProperties.SetName(b, L(key)); }); return b;
+    }
+    public static double ClampRow(double x, double end) => Math.Min(Math.Max(x, 0), Math.Max(0, end));
+    void HaltRow() { goal = null; arrowSlide = false; slide.Stop(); }
+    void PutRow(double x) => shelf.ScrollToHorizontalOffset(ClampRow(x, shelf.ScrollableWidth));
+    /// One clock moves the row, for arrows and for the chosen character alike.
+    void SlideRow(double to, bool arrow = false)
+    {
+        if (closed) return;
+        rowFrom = shelf.HorizontalOffset; rowAt = rowClock.Elapsed.TotalSeconds; goal = ClampRow(to, shelf.ScrollableWidth); arrowSlide = arrow;
+        if (arrow) held = rowAt + 0.28 + 0.8;
+        slide.Start(); RowLook();
+    }
+    void RowStep()
+    {
+        double now = rowClock.Elapsed.TotalSeconds;
+        if (goal is double to)
+        {
+            double p = Math.Min(1, (now - rowAt) / 0.28), q = 1 - Math.Pow(1 - p, 3); PutRow(rowFrom + (to - rowFrom) * q);
+            if (p >= 1) { goal = null; if (arrowSlide) held = now + 0.8; arrowSlide = false; }
+        }
+        RowLook(); if (goal == null && now >= held) slide.Stop();
+    }
+    void RowLook()
+    {
+        if (back == null || more == null) return;
+        double x = shelf.HorizontalOffset, end = shelf.ScrollableWidth; bool wait = rowClock.Elapsed.TotalSeconds < held;
+        void Show(Button b, bool on) { if (on || !wait || b.Visibility != Visibility.Visible) b.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
+        Show(back, x > 2); Show(more, x < end - 2);
+        foreach (var b in new[] { back, more }) { var f = (Border)b.Content; f.Background = Gold; ((TextBlock)f.Child).Foreground = Ink; }
+    }
+    void PageRow(int way) => SlideRow((goal ?? shelf.HorizontalOffset) + way * shelf.ViewportWidth * 0.75, true);
+    public void WheelRow(double delta) { HaltRow(); PutRow(shelf.HorizontalOffset - delta); RowLook(); if (rowClock.Elapsed.TotalSeconds < held) slide.Start(); }
+    void ShowStyle(Button b)
+    {
+        if (closed || !b.IsDescendantOf(shelf)) return;
+        var at = b.TranslatePoint(new Point(b.ActualWidth / 2, 0), gallery); SlideRow(gallery.Margin.Left + at.X - shelf.ViewportWidth / 2);
+    }
+    // For the tests: uses the same buttons as a click on the shelf.
+    public bool HasMove(Act a) => moves[a].Visibility == Visibility.Visible;
+    public bool HasPlayDead => dead.Visibility == Visibility.Visible;
+    public bool HasBall => toss.Visibility == Visibility.Visible;
+    public bool RowWords => new[] { back, more }.Select((b, i) => AutomationProperties.GetName(b) == L(i == 0 ? "gallery.back" : "gallery.more") && (string)b.ToolTip == AutomationProperties.GetName(b)).All(x => x);
+    public void ClickArrow(int way) => (way < 0 ? back : more).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    public void ChooseStyle(string id) { var b = gallery.Children.OfType<Button>().First(x => (string)x.Tag == id); b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); }
+    public double RowOffset => shelf.HorizontalOffset;
+    public double RowEnd => shelf.ScrollableWidth;
+    public bool RowBefore => back.Visibility == Visibility.Visible;
+    public bool RowAfter => more.Visibility == Visibility.Visible;
 
     static string L(string key, params string[] fill) => Lang.L(key, fill);
     Button Pill(string key, Action a, bool stays = true) { var b = new Button { Style = (System.Windows.Style)Look["pill"] }; if (key != "") { b.Content = L(key); if (stays) { words.Add(() => b.Content = L(key)); pills.Add(b); } } b.Click += (o, e) => a(); return b; }
@@ -182,12 +246,12 @@ sealed class Studio : Window
         var d = new Microsoft.Win32.SaveFileDialog { FileName = "my-language.json", Filter = "JSON|*.json" }; if (d.ShowDialog(this) != true) return;
         Try(() => { System.IO.File.WriteAllText(d.FileName, Lang.Template()); System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + d.FileName + "\""); Tell(L("language.created")); });
     }
-    void Play(Act a) { act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy).For(model.Current.IsHusky); anim.play(a, true); }
+    void Play(Act a) { act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy).For(model.Current.IsRealDog); anim.play(a, true); }
     /// The chosen design colours the whole window.
     void Colours()
     {
         Background = Page; turn.Foreground = Soft;
-        foreach (var p in pills) { bool on = p == (act == Act.roll && kind ? dead : moves[act]) || bones && p == bone; p.Background = on ? Gold : Card; p.Foreground = on ? Ink : Dark; }
+        foreach (var p in pills) { bool on = p == (act == Act.roll && kind == 1 ? dead : moves[act]) || bones && p == bone; p.Background = on ? Gold : Card; p.Foreground = on ? Ink : Dark; }
     }
     void Tab(int i) { tab = i; form = ""; Fill(); panel.ScrollToTop(); }
 
@@ -225,8 +289,11 @@ sealed class Studio : Window
         var s = model.Current; power.IsChecked = model.set.enabled; power.Words.Text = L(model.set.enabled ? "state.on" : "state.off"); power.Redraw();
         foreach (var b in looks) { bool on = (string)b.Tag == "yarn" == Toy.Yarn(model); var f = (Border)b.Content; f.Background = on ? Brushes.White : Brushes.Transparent; f.Child.InvalidateVisual(); AutomationProperties.SetName(b, L("look.title") + ": " + L("look." + b.Tag)); AutomationProperties.SetItemStatus(b, on ? L("state.on") : ""); }
         delete.Visibility = s.IsBuiltin ? Visibility.Collapsed : Visibility.Visible; bone.IsEnabled = s.animal != Animal.picture;
-        foreach (var a in Others) moves[a].Visibility = s.IsHusky ? Visibility.Collapsed : Visibility.Visible; foreach (var b in Dogs.Select(a => moves[a]).Concat(new[] { dead, toss })) b.Visibility = s.IsHusky ? Visibility.Visible : Visibility.Collapsed;      // a dog has its own moves
-        if (kind != s.IsHusky) { kind = s.IsHusky; anim.husky = kind; if (act == Act.play || Dogs.Contains(act) || Others.Contains(act)) Play(Act.idle); }
+        foreach (var m in moves) m.Value.Visibility = (s.IsLab ? new[] { Act.dig, Act.howl, Act.tantrum, Act.roll, Act.purr, Act.bothPaws }.Contains(m.Key) : Labs.Contains(m.Key) || (s.IsHusky ? Others : Dogs).Contains(m.Key)) ? Visibility.Collapsed : Visibility.Visible;
+        dead.Visibility = s.IsHusky ? Visibility.Visible : Visibility.Collapsed; toss.Visibility = s.IsRealDog ? Visibility.Visible : Visibility.Collapsed;
+        int next = s.IsHusky ? 1 : s.IsLab ? 2 : 0; anim.husky = s.IsRealDog; anim.lab = s.IsLab;
+        if (kind != next) { kind = next; if (act == Act.play || Dogs.Contains(act) || Others.Contains(act) || Labs.Contains(act)) Play(Act.idle); }
+        RowLook();
         Colours(); string face = s.Key + model.set.look; if (shown != face) { shown = face; badge.Source = Source(Still.Badge(s, 72)); sign.Stop(); sign.Start(); }
         var list = model.custom.AsEnumerable().Reverse().Concat(Skin.Builtins).ToList(); string now = model.set.look + s.id + string.Join("\n", list.Select(x => x.Key));
         if (listed != now)
@@ -237,9 +304,9 @@ sealed class Studio : Window
                 var c = new StackPanel { Width = 78 }; c.Children.Add(new Image { Source = Thumb(x), Width = 72, Height = 72 });
                 c.Children.Add(new TextBlock { Text = x.Title, FontSize = 11.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = x.id == s.id ? FontWeights.Bold : FontWeights.Normal, Foreground = x.id == s.id ? Ink : Dark });
                 var b = new Button { Content = c, Style = (System.Windows.Style)Look["tile"], Margin = new Thickness(0, 0, 8, 0), Background = x.id == s.id ? Gold : Card }; AutomationProperties.SetName(b, x.Title);
-                string id = x.id; b.Click += (o, e) => model.Select(id); gallery.Children.Add(b); if (x.id == s.id) on = b;
+                string id = x.id; b.Tag = id; b.Click += (o, e) => { if (model.Current.id == id) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => ShowStyle(b))); else model.Select(id); }; gallery.Children.Add(b); if (x.id == s.id) on = b;
             }
-            on?.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { if (on.IsDescendantOf(shelf)) on.BringIntoView(); }));
+            RowLook(); on?.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => ShowStyle(on)));
         }
         Fill();
     }
@@ -256,7 +323,7 @@ sealed class Studio : Window
         var s = model.Current;
         bool pic = s.animal == Animal.picture; int open = pic && tab > 0 && tab < 4 ? 0 : tab; card.Background = Toy.B(Toy.Card(model));
         for (int i = 0; i < tabs.Length; i++) { var b = (Border)tabs[i].Content; b.Background = Toy.B(i == open ? Toy.Accent(model) : Toy.Card(model)); b.Child.InvalidateVisual(); tabs[i].Visibility = pic && i > 0 && i < 4 ? Visibility.Collapsed : Visibility.Visible; AutomationProperties.SetName(tabs[i], L(Names[i, 0])); AutomationProperties.SetItemStatus(tabs[i], i == open ? L("state.on") : ""); }
-        string need = open == 5 ? $"cursor {model.set.look} {s.IsHusky}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none}";
+        string need = open == 5 ? $"cursor {model.set.look} {s.IsHusky} {s.IsLab}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none}";
         if (need != form)
         {
             string was = Keyboard.FocusedElement is FrameworkElement k && side.IsAncestorOf(k) ? AutomationProperties.GetName(k) : ""; form = need; side.Children.Clear(); updates.Clear();
@@ -386,13 +453,14 @@ sealed class Studio : Window
         vol = Level(L("cursor.volume"), "volume", 0.05, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); }); vol.IsEnabled = c.sounds; Line();
         Check(L("cursor.login"), () => model.AtLogin, v => { try { model.AtLogin = v; } catch (Exception e) when (e is UnauthorizedAccessException || e is System.Security.SecurityException) { System.Windows.MessageBox.Show(this, L("cursor.loginRefused", "reason", e.Message), "Cat Cursor"); } Fill(); }); Line();
         Head(L("cursor.reactsTitle"));
-        Note(string.Join("\n", new[] { "click", "drag", "wheel", "slow", "scroll", "volume", "gentle", "hard", "opening", "alone" }.Where(k => model.Current.IsHusky || k != "wheel" && k != "slow").Select(k => L("reacts." + k + (model.Current.IsHusky && k != "click" && k != "drag" && k != "hard" && k != "opening" ? "Dog" : "")))));
+        var keys = model.Current.IsLab ? new[] { "click", "drag", "wheelLab", "slowDog", "scrollLab", "volumeLab", "gentleDog", "hard", "opening", "aloneLab" } : model.Current.IsHusky ? new[] { "click", "drag", "wheelDog", "slowDog", "scrollDog", "volumeDog", "gentleDog", "hard", "opening", "aloneDog" } : new[] { "click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone" };
+        Note(string.Join("\n", keys.Select(k => L("reacts." + k))));
         Note(L("cursor.shortcut", "keys", "Ctrl + Alt + Shift + C"));
     }
 
     void ToyTiles()
     {
-        var grid = new UniformGrid { Columns = 3 }; bool husky = model.Current.IsHusky;
+        var grid = new UniformGrid { Columns = 3 }; bool husky = model.Current.IsRealDog;
         foreach (Plaything k in Enum.GetValues(typeof(Plaything)))
         {
             if (!k.Fits(husky)) continue;
