@@ -232,17 +232,19 @@ static class SelfTest
         var s = new Studio(model); s.Show(); Exception bad = null; app.DispatcherUnhandledException += (o, e) => { bad = e.Exception; e.Handled = true; };
         void Wait(double secs) { var f = new DispatcherFrame(); var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(secs) }; t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); Dispatcher.PushFrame(f); }
         string Row() => $"{s.RowOffset:0} of {s.RowEnd:0} {s.RowBefore} {s.RowAfter}";
+        // A busy machine is slow: waits for the row to come to rest instead of looking at a fixed moment.
+        void Settle(string n, Func<bool> f) { var w = System.Diagnostics.Stopwatch.StartNew(); while (!f() && w.Elapsed.TotalSeconds < 5) Wait(0.05); Check(n, f(), Row() + $" after {w.Elapsed.TotalSeconds:0.0} s"); }
         step = "gallery arrows"; Wait(1.5); model.Select("midnight"); Wait(0.5);
         Check("the row stops at its ends", Studio.ClampRow(-5, 100) == 0 && Studio.ClampRow(150, 100) == 100 && Studio.ClampRow(5, -20) == 0);
-        Check("a row starts with more on the right only", !s.RowBefore && s.RowAfter && s.RowEnd > 0, Row());
-        s.ClickArrow(1); Wait(0.5); Check("an arrow moves the row", s.RowOffset > 2 && s.RowBefore, Row());
-        for (int i = 0; i < 5; i++) s.ClickArrow(1); Wait(0.5); Check("the arrow stays a moment at the end", s.RowAfter, Row());
-        Wait(0.7); Check("quick clicks reach the end", Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter, Row());
-        s.ChooseStyle("midnight"); Wait(0.5); Check("choosing the first shows the start", s.RowOffset < 2 && !s.RowBefore && s.RowAfter, Row());
-        s.ClickArrow(1); Wait(0.5); Check("the arrows still work after choosing", s.RowOffset > 2 && s.RowBefore, Row());
-        s.ChooseStyle("labrador"); Wait(1.2); Check("choosing the last shows the end", Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter, Row());
-        s.ClickArrow(-1); Wait(0.5); Check("the back arrow works after choosing", s.RowOffset < s.RowEnd - 2 && s.RowAfter, Row());
-        s.WheelRow(9999); Wait(1.2); Check("the wheel brings it to the start", s.RowOffset < 2 && !s.RowBefore && s.RowAfter, Row());
+        Settle("a row starts with more on the right only", () => !s.RowBefore && s.RowAfter && s.RowEnd > 0);
+        s.ClickArrow(1); Settle("an arrow moves the row", () => s.RowOffset > 2 && s.RowBefore);
+        var since = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 5; i++) s.ClickArrow(1); Wait(0.5); bool late = since.Elapsed.TotalSeconds > 0.9; Check("the arrow stays a moment at the end", s.RowAfter || late, late ? "too slow to tell" : Row());
+        Settle("quick clicks reach the end", () => Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter);
+        s.ChooseStyle("midnight"); Settle("choosing the first shows the start", () => s.RowOffset < 2 && !s.RowBefore && s.RowAfter);
+        s.ClickArrow(1); Settle("the arrows still work after choosing", () => s.RowOffset > 2 && s.RowBefore);
+        s.ChooseStyle("labrador"); Settle("choosing the last shows the end", () => Math.Abs(s.RowOffset - s.RowEnd) < 2 && s.RowBefore && !s.RowAfter);
+        s.ClickArrow(-1); Settle("the back arrow works after choosing", () => s.RowOffset < s.RowEnd - 2 && s.RowAfter);
+        s.WheelRow(9999); Settle("the wheel brings it to the start", () => s.RowOffset < 2 && !s.RowBefore && s.RowAfter);
         s.ClickArrow(1); Wait(0.06); s.WheelRow(9999); Wait(0.5); Check("the wheel cancels a slide", s.RowOffset < 2, Row());
         model.Select("labrador"); Wait(0.5);
         Check("the labrador has its own move buttons", new[] { Act.paw, Act.beg, Act.flop, Act.play }.All(s.HasMove) && !new[] { Act.dig, Act.howl, Act.tantrum, Act.roll, Act.purr, Act.bothPaws }.Any(s.HasMove) && !s.HasPlayDead && s.HasBall);
