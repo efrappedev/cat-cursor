@@ -105,7 +105,7 @@ final class Overlay: NSObject {
     }
 
     func toggleYarn() { if yarn.present { yarn.remove(); follower.stopFetch() } else { throwYarn() } }
-    func throwYarn() { yarn.toss(from: NSEvent.mouseLocation); follower.stopFetch(); if model.current.isHusky { follower.fetch() } }
+    func throwYarn() { yarn.toss(from: NSEvent.mouseLocation); follower.stopFetch(); if model.current.isRealDog { follower.fetch() } }
 
     private func readCounts() -> [UInt32] {
         [.leftMouseDown, .rightMouseDown, .otherMouseDown].map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
@@ -155,9 +155,9 @@ final class Overlay: NSObject {
 
         if model.hidePointer, script == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
-        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy.fitting(husky: model.current.isHusky)
-        let wasP = follower.pos, dog = model.current.isHusky, anim = follower.anim
-        anim.husky = dog; yarn.become(tennis: dog, r: dog ? max(7, 9 * k) : 17)
+        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy.fitting(husky: model.current.isRealDog)
+        let wasP = follower.pos, dog = model.current.isRealDog, anim = follower.anim
+        anim.husky = dog; anim.lab = model.current.isLab; yarn.become(tennis: dog, r: dog ? max(7, 9 * k) : 17)
         if yarn.takeFlung(), dog { follower.fetch() }
         follower.ballOut = dog && yarn.present
         if follower.ballOut {
@@ -168,7 +168,7 @@ final class Overlay: NSObject {
         follower.step(dt, m)
         if follower.hunt == .grab, !carried { yarn.rest() }
         if anim.carry { follower.ball = follower.pos; yarn.carry(true, follower.pos) } else if carried { yarn.carry(false, follower.ball) }
-        if script == nil, let c = follower.cue, fade > 0.3 || (c != .yawn && c != .tantrum) { model.sound(c) }
+        if script == nil, let c = follower.cue, fade > 0.3 || (c != .yawn && c != .tantrum && c != .beg) { model.sound(c) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -195,7 +195,7 @@ final class Overlay: NSObject {
         yarn.step(dt, pointer: m.p, held: m.left, catDrag: false)
 
         // Napping costs next to nothing: drop the frame rate when little is happening.
-        let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !hunting && !power.showing && ![.play, .yawn, .tantrum].contains(anim.act)
+        let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !hunting && !power.showing && ![.play, .yawn, .tantrum, .beg, .flop, .paw].contains(anim.act)
         let want: Float = follower.anim.act == .sleep && follower.idle > 45 ? (dog ? 30 : 15) : (quiet ? 30 : 60)
         if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
     }

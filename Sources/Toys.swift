@@ -158,7 +158,7 @@ enum Plaything: String, CaseIterable, Identifiable {
         if s.hold > 0 { s.p = simd_mix(s.p, mouth(a, s.slide, grip), V3(repeating: s.hold)) }
         func on(_ v: V3) -> CGPoint { let q = seen(v, h); return CGPoint(x: 120 + CGFloat(q.x), y: 58 + CGFloat(q.y)) }
         let p = on(s.p), low = on(V3(s.p.x, s.p.y, 0)), far = max(0.4, 1 - CGFloat(s.p.z) / 90)
-        c.saveGState(); c.setFillColor(NSColor(white: 0, alpha: 0.15 * k * far).cgColor); let w: CGFloat = a.toy == .fish || bone ? 26 : a.toy == .ball ? 15 : 19; c.fillEllipse(in: CGRect(x: low.x - w / 2 * far + 2, y: low.y - 4, width: w * far, height: 6.5 * far)); c.restoreGState()
+        c.saveGState(); c.setFillColor(NSColor(white: 0, alpha: 0.15 * k * far * (a.lab && a.toy == .ball ? CGFloat(1 - s.hold) : 1)).cgColor); let w: CGFloat = a.toy == .fish || bone ? 26 : a.toy == .ball ? 15 : 19; c.fillEllipse(in: CGRect(x: low.x - w / 2 * far + 2, y: low.y - 4, width: w * far, height: 6.5 * far)); c.restoreGState()
         if a.toy == .feather {                                  // the string goes up and fades
             let top = CGPoint(x: 120 + (p.x - 120) * 0.45, y: CGFloat(canvasH) - 4)
             for i in 0..<14 { let f = CGFloat(i) / 14, g = CGFloat(i + 1) / 14; c.setStrokeColor(NSColor(hex: "8A6A5A").withAlphaComponent((1 - f) * 0.9 * k).cgColor); c.setLineWidth(1.3)
@@ -181,11 +181,11 @@ enum Plaything: String, CaseIterable, Identifiable {
             let l = on(mouth(a, 10, grip)), r = on(mouth(a, -10, grip)); var dx = l.x - r.x, dy = l.y - r.y; if dx < 0 { dx = -dx; dy = -dy }
             c.rotate(by: atan2(dy, max(dx, 1))); c.scaleBy(x: max(0.72, min(1, hypot(dx, dy) / 20)), y: 1)
         } else { c.rotate(by: CGFloat(s.turn) * (cos(h) <= 0 ? -1 : 1)) }
-        a.toy.paint(c, CGFloat(a.toyTime)); c.restoreGState()
+        a.toy.paint(c, CGFloat(a.toyTime), heldLab: a.lab && s.hold > 0.5); c.restoreGState()
         if !edge.isEmpty { c.setLineCap(.round); c.setLineJoin(.round); c.addLines(between: edge); c.setStrokeColor(NSColor(hex: "1F1417").cgColor); c.setLineWidth(0.75); c.strokePath() }
     }
     /// One toy around (0, 0), about 26 units wide.
-    func paint(_ c: CGContext, _ t: CGFloat) {
+    func paint(_ c: CGContext, _ t: CGFloat, heldLab: Bool = false) {
         c.setLineCap(.round); c.setLineJoin(.round)
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func path(_ f: (CGMutablePath) -> Void) -> CGPath { let p = CGMutablePath(); f(p); return p }
@@ -214,7 +214,8 @@ enum Plaything: String, CaseIterable, Identifiable {
             for x in [-4.5, -0.5, 3.5] as [CGFloat] { line(path { $0.move(to: pt(x, 4.6)); $0.addQuadCurve(to: pt(x, -4.6), control: pt(x + 2.6, 0)) }, "FFFFFF", 1.2, 0.75) }
             line(path { $0.move(to: pt(7.6, 3)); $0.addLine(to: pt(10, 0.6)); $0.move(to: pt(10, 3)); $0.addLine(to: pt(7.6, 0.6)) }, "1D1D1F", 1.1)
         case .ball:
-            let o = oval(0, 0, 7, 7); edge([o]); fill(o, "C9DE3C"); c.saveGState(); c.addPath(o); c.clip()
+            let o = oval(0, 0, 7, 7)
+            if heldLab { c.addPath(oval(0, 0, 7.5, 7.5)); c.setFillColor(NSColor(hex: "8FA02A").cgColor); c.fillPath() } else { edge([o]) }; fill(o, "C9DE3C"); c.saveGState(); c.addPath(o); c.clip()
             line(path { $0.move(to: pt(-7, 5)); $0.addQuadCurve(to: pt(-5, -7), control: pt(0, 0.5)) }, "FFFFFF", 1.3)
             line(path { $0.move(to: pt(7, -5)); $0.addQuadCurve(to: pt(5, 7), control: pt(0, -0.5)) }, "FFFFFF", 1.3); c.restoreGState()
         case .bone:

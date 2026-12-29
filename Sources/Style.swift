@@ -59,6 +59,10 @@ struct Style: Codable, Identifiable, Equatable {
     var hero: Power? = nil          // optional, so styles saved before heroes existed still open
     var husky: Bool? = nil          // markings, curled tail and open jaw; a saved copy keeps them. Optional for the same reason
     var isHusky: Bool { husky == true && animal == .dog }
+    var labrador: Bool? = nil       // golden shading, hanging ears and an otter tail
+    var isLab: Bool { labrador == true && animal == .dog }
+    var isRealDog: Bool { isHusky || isLab }        // moves like a dog, with an open jaw and a tongue
+    static let labStyle = Style(id: "labrador", name: "Labrador", animal: .dog, pattern: .solid, fur: "F0D9AC", fur2: "FFF9EC", eye: "80501F", pupil: "1D110B", pupilSize: 0.62, eyeSize: 0.92, outlineWidth: 0, inner: "C98F55", nose: true, chub: 1.02, head: 0.96, ears: 1.16, tail: 0.5, word: "WOOF!", labrador: true)
     var power: Power { get { hero ?? .none } set { hero = newValue == .none ? nil : newValue } }
 
     static let builtins: [Style] = [
@@ -82,6 +86,7 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "duskclaw", name: "Duskclaw", animal: .cat, pattern: .hood, fur: "8D8797", fur2: "1E1B2B", eye: "7CF0B4", pupil: "10131A", pupilSize: 0.5, inner: "4A3F6B", accent: "7A4FE0", accessory: .cape, accessoryColor: "5038B0", word: "POOF!", hero: .shadow),
         Style(id: "novahound", name: "Novahound", animal: .dog, pattern: .suit, fur: "FFF4E2", fur2: "0F8B8D", eye: "FFFFFF", pupil: "1B110B", pupilSize: 0.78, outline: "CDB79C", inner: "A86A3D", nose: true, accent: "FFC933", accessory: .cape, accessoryColor: "F0569A", word: "TA-DA!", hero: .stars),
         Style(id: "husky", name: "Husky", animal: .dog, pattern: .solid, fur: "505762", fur2: "F8F8F5", eye: "8FD0F2", pupil: "151C24", pupilSize: 0.55, outlineWidth: 0, inner: "ECA6AE", nose: true, tail: 1.15, fluff: 1.75, word: "WOOF!", husky: true),
+        labStyle,
     ]
     static let husky = builtins.first { $0.isHusky }!
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.

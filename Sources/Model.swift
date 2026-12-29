@@ -89,7 +89,7 @@ final class Model: ObservableObject {
             do { if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { loginError = error.localizedDescription }
         }
     }
-    func sound(_ a: Act) { if sounds { Sounds.shared.play(a, current.animal, volume: soundVolume, husky: current.isHusky) } }
+    func sound(_ a: Act) { if sounds { Sounds.shared.play(a, current.animal, volume: soundVolume, husky: current.isRealDog, lab: current.isLab) } }
     private func changed() { onStyle?() }
     private func scheduleSave() {
         saving?.cancel(); let w = DispatchWorkItem { [weak self] in self?.save() }; saving = w

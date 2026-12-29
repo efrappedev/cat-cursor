@@ -31,6 +31,17 @@ static float tri(float2 p, float2 a, float2 b, float2 c) {
     return (x >= 0 && y >= 0 && z >= 0) || (x <= 0 && y <= 0 && z <= 0) ? -d : d;
 }
 
+// Labrador: how far a part fades out inside its own edge. Wide where it grows out of the body, thin where it hangs free.
+static float melt(float kind, float k, float back) {
+    if (kind < 1.5) return 9 + kind;
+    if (kind < 2.5) return mix(1.0, 11.0, back);
+    if (kind < 6.5) return mix(10.0, 1.4, smoothstep(.12, .62, k));
+    if (kind < 7.5) return 1.6;
+    if (kind < 8.5) return mix(6.0, 1.0, smoothstep(.0, .22, k));
+    if (kind < 9.5) return mix(8.0, 1.4, smoothstep(.05, .40, k));
+    return 7;
+}
+
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
@@ -121,7 +132,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             if (part == 2 && pat == 6 && hh > 0 && f <= 0) m = 1 - smoothstep(.08, .12, abs(uu - .03));       // the mask's band goes round
             if (part == 8 && pat == 7) m = 1;
         }
-        if (u.p3.w >= 2) {
+        if (u.p3.w >= 2 && u.p3.w < 4) {
             m = 0;
             if (part == 7) m = 1;
             float raised = part == 5 || part == 6 ? w.info.w : 0;                   // a leg up at the ear shows its grey thigh and shin
@@ -152,7 +163,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         }
         if (u.p3.z == 1 && part == 7 && pat < 6) col = u.inner.rgb;                       // fox socks
         if (u.p3.z == 3 && part == 12) col = u.fur2.rgb;                       // bear muzzle
-        if (part == 8 && (u.p3.z != 4 || u.p3.w >= 2)) {                                        // inside of the ear
+        if (part == 8 && u.p3.w < 4 && (u.p3.z != 4 || u.p3.w >= 2)) {                                        // inside of the ear
             float d = w.info.w > 0 ? dEar : dEar2, low = u.p3.z == 3 ? 1.0 : smoothstep(.12, .5, T);
             if (u.p3.w >= 2) low = smoothstep(.65, 1.15, dot(at3 - u.headC.xyz, vU) / u.headC.w);
             col = mix(col, u.inner.rgb, cover(d + 2.9, aa * 2) * smoothstep(.15, .4, vF.z) * low);
@@ -161,13 +172,54 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     else if (part == 11) col = float3(.985, .98, .96) * mix(.9, 1.0, clamp(nrm.y + .8, 0.0, 1.0));
     if (part == 11 && u.p2.z < 5 && u.p3.w == 1) col = float3(.95, .75, .25) * mix(.8, 1.05, clamp(nrm.y + .7, 0.0, 1.0));
 
+    // Labrador: one coat of one colour, so every part melts into the next instead of being cut out in front of it.
+    bool lab = u.p3.w >= 4; float dHead = 1e3;
+    if (lab && (part <= 9 || part == 12)) {
+        float3 sum = float3(0), nn = float3(0), hold = float3(u.headF.w, u.headL.w, u.headU.w); float back = smoothstep(.15, .85, -dot(hq, vF.xy)), front = melt(w.info.x, T, back), total = 0, legs = 0, body = 0, skull = 0, ref = best < -9e3 ? mix(w.a.z, w.b.z, wt) : best;
+        for (int i = 0; i < n; i++) {
+            constant Prim &q = pr[i]; int kind = int(q.info.x);
+            if (kind == 10 || kind == 11) continue;
+            float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
+            float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
+            float r = mix(q.a.w, q.b.w, t), z = mix(q.a.z, q.b.z, t), k = mix(q.info.y, q.info.z, t); float2 off = p - mix(q.a.xy, q.b.xy, t);
+            float h = sqrt(max(r * r - dot(off, off), 0.0)); float3 nv = float3(off, h) / max(r, length(off)), at = float3(p, z + h);
+            if (kind == 2 || kind == 12) dHead = min(dHead, d);
+            if ((kind == 4 || kind == 6) && d > 0) legs = max(legs, (1 - smoothstep(0.0, 6.0, d)) * step(1.5, abs(float(i) - float(win))) * smoothstep(.50, .70, k) * smoothstep(-3.0, 0.0, z + 2 - ref));
+            if (kind == 9 && d > 0) legs = max(legs, (1 - smoothstep(0.0, 4.5, d)) * smoothstep(.35, .6, k) * smoothstep(1.0, 5.0, z - ref) * .8);
+            if (kind == 7 && d > 0) legs = max(legs, (1 - smoothstep(0.0, 4.5, d)) * step(2.5, abs(float(i) - float(win))) * smoothstep(1.0, 4.0, z - ref));
+            float soft = melt(q.info.x, k, back);
+            float g = (smoothstep(0.0, soft, -d) + 1e-4 * exp(-max(d, 0.0))) * exp(clamp((at.z - ref) / (1.8 + .75 * min(soft, front)), -14.0, 0.0));
+            float3 rel = (at - pr[0].b.xyz) / 15; float high = dot(rel, sky), mm = 0; float3 tint = float3(1);
+            if (kind <= 7) {
+                mm = smoothstep(.15, 1.1, dot(rel, hold) - high * .30) * .55;
+                mm = max(mm, smoothstep(.0, 1.1, -dot(nv, sky)) * .40);
+                if (kind >= 3) mm = max(mm, smoothstep(.45, 1.0, k) * .40);
+                tint = mix(float3(1), float3(.97, .92, .83), smoothstep(.35, 1.0, dot(nv, sky)) * (1 - smoothstep(.3, .6, kind >= 3 ? k : 0.0)));
+            } else if (kind == 9) { mm = max(.22 * smoothstep(.5, 1.0, k), smoothstep(.1, 1.0, -nv.y) * .30); tint = mix(float3(1), float3(.97, .92, .83), smoothstep(.0, 1.0, nv.y)); }
+            else {
+                float3 e = (at - u.headC.xyz) / u.headC.w; float ef = dot(e, vF), eu = dot(e, vU);
+                if (kind == 8) tint = mix(float3(.965, .905, .81), float3(.90, .80, .65), smoothstep(.75, -.75, eu));
+                else {
+                    mm = smoothstep(.35, 1.45, ef - eu * .75) * .80 * mix(.2, 1.0, smoothstep(-.7, .1, vF.z));
+                    tint = mix(float3(1), float3(.97, .92, .83), smoothstep(.45, 1.0, eu));
+                }
+            }
+            sum += mix(u.fur.rgb, u.fur2.rgb, mm) * tint * g; nn += nv * g; total += g; if (kind < 8) body += g; if (kind == 2 || kind == 12) skull += g;
+        }
+        col = sum / total; nrm = normalize(nn); body /= total;
+        col *= mix(float3(1), float3(.90, .82, .70), smoothstep(-8.0, 0.0, D) * .34 * body);                 // the whole outline turns away, not each part
+        col *= mix(float3(1), float3(.86, .77, .64), legs * .85 * body);                                    // a free leg throws a soft shadow behind it
+        if (headZ > best && dh > 0) col *= mix(float3(1), float3(.84, .74, .61), (1 - smoothstep(0.0, 9.0, dh)) * body * smoothstep(.75, .05, -dot(normalize(hq), vF.xy)));      // and so does the head
+        col *= mix(float3(.93, .90, .86), float3(1), mix(1.0, smoothstep(-.9, .2, nrm.y), skull / total * (1 - back)));
+    }
+
     // Gently darker towards the ground, which gives light coats some volume
     col *= mix(float3(.945, .925, .90), float3(1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
 
     // Soft crease where the head or a leg overlaps the body
-    if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, crease, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
-    if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, crease, cover(abs(dl - .4) - .25, aa) * .55);
-    if (u.p3.w >= 2 && part < 8 && !isHead && lifted > best && du > 0) col = mix(col, crease * .8, cover(abs(du - .5) - .45, aa) * .9);      // the edge of a raised leg
+    if (!lab && !isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, crease, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
+    if (!lab && part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, crease, cover(abs(dl - .4) - .25, aa) * .55);
+    if (!lab && u.p3.w >= 2 && part < 8 && !isHead && lifted > best && du > 0) col = mix(col, crease * .8, cover(abs(du - .5) - .45, aa) * .9);      // the edge of a raised leg
 
     // Face
     if (isHead && hh > 0 && f > 0) {
@@ -217,14 +269,14 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         float reach = u.p3.w >= 2 ? 1.50 : u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
         float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (reach > 1.05 ? .24 : .26)) * u.headC.w;
         float2 g = (p - c) / u.headC.w; float3 nc = reach > 1.05 ? float3(.1, .07, .07) : float3(.93, .50, .55);
-        float w2 = (reach > 1.05 ? .15 : .085) * max(.55, abs(vF.z)), h2 = reach > 1.05 ? .11 : .06;
+        float w2 = (u.p3.w >= 4 ? .185 : reach > 1.05 ? .15 : .085) * max(.55, abs(vF.z)), h2 = u.p3.w >= 4 ? .13 : reach > 1.05 ? .11 : .06;
         col = mix(col, nc, cover((length(g / float2(w2, h2)) - 1) * h2, aa / u.headC.w));
     }
 
     // A husky's mouth: lips along the snout and a jaw hinged at the back, placed in space so it is right from every side.
     // Painted over everything, so the chest can never cut the tongue.
     if (u.p3.w >= 2 && vF.z > -.2 && length(p - u.headC.xy) < u.headC.w * 2.4) {
-        float2 q = (p - u.headC.xy) / u.headC.w; float fa = aa / u.headC.w, k = min(1.0, u.p2.x), hang = u.p3.w - 2;
+        float2 q = (p - u.headC.xy) / u.headC.w; float fa = aa / u.headC.w, k = min(1.0, u.p2.x), hang = u.p3.w - (u.p3.w >= 4 ? 4 : 2);
         float3 dark = float3(.12, .08, .09), pink = float3(.95, .50, .58), rose = float3(.80, .34, .43);
         #define AT(f, s, h) ((f) * vF.xy + (s) * vL.xy + (h) * vU.xy)
         float2 F = AT(1.42, 0, -.50), J = AT(1.28 - .22 * k, 0, -.60 - .50 * k), under = AT(1.50, 0, -.34);
@@ -241,7 +293,10 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         }
         if (k > .04) {
             jaw = min(jaw, hole); hole -= .012;
-            col = mix(col, u.fur2.rgb * .95, cover(jaw, fa)); col = mix(col, u.fur2.rgb * .74, cover(abs(jaw) - .009, fa));
+            if (lab) {                                                           // the jaw is the same fur as the cheeks: only its shape outside the head has an edge
+                float away = smoothstep(-.04, .10, dHead / u.headC.w); float3 chin = mix(u.fur.rgb, u.fur2.rgb, .72) * float3(.95, .93, .90);
+                col = mix(col, chin, mix(smoothstep(.0, .11, -jaw), cover(jaw, fa), away)); col = mix(col, chin * float3(.84, .77, .68), cover(abs(jaw) - .008, fa) * away * .8);
+            } else { col = mix(col, u.fur2.rgb * .95, cover(jaw, fa)); col = mix(col, u.fur2.rgb * .74, cover(abs(jaw) - .009, fa)); }
             D = min(D, jaw * u.headC.w);
             col = mix(col, float3(.30, .08, .12), cover(hole, fa));
             float2 root = AT(.95, 0, -.58 - .26 * k), edge = J + AT(-.06, 0, .07), end = edge + AT(.10, 0, -.27 * hang);

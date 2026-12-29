@@ -115,6 +115,20 @@ enum SelfTest {
                 check("the language is remembered", { _ = Model(); return Lang.now?.id == l?.id }()); let had = Lang.all.count; _ = try? Lang.add(u); check("adding it again replaces it", Lang.all.count == had)
                 try? FileManager.default.removeItem(at: Lang.folder); m.language = ""
                 check("yarn is the first design", m.look == .yarn); m.look = .parts; check("the chosen design is remembered", Model().look == .parts); m.look = .yarn
+                check("a mouse wheel moves the row sideways", Slider.shift(dx: 0, dy: -2, precise: false) == 48 && Slider.shift(dx: 0, dy: 5, precise: true) == -5 && Slider.shift(dx: 9, dy: 2, precise: true) == 0)
+                check("the row stops at its ends", Slider.clamp(-5, 100) == 0 && Slider.clamp(150, 100) == 100 && Slider.clamp(5, -20) == 0)
+                do {       // a real row in a window nobody sees
+                    let sl = Slider(), w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.borderless], backing: .buffered, defer: false); w.isReleasedWhenClosed = false
+                    w.contentView = NSHostingView(rootView: ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { ForEach(0..<20) { _ in Color.red.frame(width: 50, height: 50) } }.slides(sl) }.frame(width: 300))
+                    func wait(_ s: Double) { RunLoop.main.run(until: Date() + s) }
+                    wait(0.3); check("a row starts with more on the right only", !sl.before && sl.after)
+                    sl.page(1); wait(0.5); check("an arrow moves the row", sl.before && sl.after)
+                    for _ in 0..<5 { sl.page(1) }; wait(0.5); check("the arrow stays a moment at the end", sl.after); wait(0.6); check("quick clicks reach the end", sl.before && !sl.after)
+                    sl.show(0, of: 20, pitch: 50); wait(0.5); check("choosing the first shows the start", !sl.before && sl.after)
+                    sl.page(1); wait(0.5); check("the arrows still work after choosing", sl.before); sl.show(19, of: 20, pitch: 50); wait(1); check("choosing the last shows the end", sl.before && !sl.after)
+                    check("the wheel is used by the row", sl.turn(dx: 0, dy: 3, precise: false)); wait(0.1); check("the wheel brings it back", sl.before && sl.after)
+                    _ = sl.turn(dx: 0, dy: 999, precise: false); wait(0.1); check("and to the start", !sl.before && sl.after); w.contentView = nil
+                }
                 var gone = 0; let bar = NSStatusBar.system.statusItem(withLength: 24); var p: MenuPanel? = bar.button.map { MenuPanel(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), under: $0) { gone += 1 } }
                 let z = p?.frame.size ?? .zero; check("the menu has a size and can take keys", z.width == 336 && z.height > 400 && z.height < 620 && p?.canBecomeKey == true, "\(z)")
                 p?.close(); p?.close(); check("the menu closes once", gone == 1, "\(gone)"); p = nil; NSStatusBar.system.removeStatusItem(bar)
@@ -148,6 +162,29 @@ enum SelfTest {
         func dog() -> Follower { let f = fresh(); f.anim.husky = true; return f }
         func shown(_ dog: Bool, _ a: Act, _ t: Float) -> Animator { let x = Animator(); x.husky = dog; x.play(a); x.seek(t); return x }
         func away(_ p: CGPoint) -> CGFloat { hypot(p.x - 500, p.y - 500) }
+
+        func lab() -> Follower { let f = dog(); f.anim.lab = true; return f }
+        let labStyle = Style.labStyle, labCopy = try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(labStyle))
+        check("one labrador builtin, separate from the husky", Style.builtins.filter(\.isLab).count == 1 && !labStyle.isHusky && labStyle.isRealDog)
+        check("a saved labrador stays a labrador", labCopy?.isLab == true && labCopy?.isHusky == false)
+        let pawMoves = run(0.3, lab(), wheel), barkMoves = run(0.3, lab(), loud)
+        check("a labrador gives paw at a wheel click", pawMoves.contains(.paw) && !pawMoves.contains(.dig))
+        check("a labrador barks at full volume", barkMoves.contains(.meow) && !barkMoves.contains(.howl))
+        var l = lab(); l.ballOut = true; l.ball = CGPoint(x: 1500, y: 200)
+        let fetched = run(12, l, wheel)
+        check("a labrador fetches the ball", fetched.contains(.purr) && !fetched.contains(.paw) && !fetched.contains(.dig) && l.hunt == .none && away(l.ball) < 60)
+        l = lab(); let scrolled = run(1.5, l) { _, i in var m = at(500, 500); m.scroll = i < 20 ? 4 : 0; return m }
+        check("a labrador stays flat after scrolling", scrolled.contains(.flop) && !scrolled.contains(.roll) && l.anim.act == .flop && l.anim.t > 1.4)
+        _ = run(1.5, l, still); check("a labrador gets up again", l.anim.act != .flop && l.anim.pose.hip.z > 25)
+        l = lab(); _ = run(4, l) { _, i in var m = at(500, 500); m.other = true; m.otherClicks = i == 2 ? 1 : 0; return m }
+        check("a labrador holds its paw up", l.anim.act == .paw && l.anim.trick == .paw && l.anim.t < 1.82)
+        _ = run(1.5, l, still); check("a labrador lowers its paw", l.anim.act == .idle, l.anim.act.rawValue)
+        l = lab(); var begs = 0, labBefore = Act.idle, labMoves = Set<Act>()
+        for _ in 0..<60 * 460 { l.step(1 / 60, at(500, 500)); let a = l.anim.act; labMoves.insert(a); if a == .beg && labBefore != a { begs += 1 }; labBefore = a }
+        check("a labrador begs once and sleeps on", begs == 1 && !labMoves.contains(.tantrum) && l.anim.act == .sleep)
+        let huskyMoves = run(110, dog(), still).union(run(0.3, dog(), wheel)).union(run(0.3, dog(), loud))
+        check("a husky never uses labrador moves", huskyMoves.isDisjoint(with: [.paw, .beg, .flop]))
+        for toy in Plaything.dogs { l = lab(); l.toy = toy; _ = run(18, l, still); check("a labrador plays with \(toy.rawValue)", l.anim.act == .play && l.anim.toy == toy) }
 
         check("husky uses dog voice and no outline", husky.animal == .dog && husky.word == "WOOF!" && husky.outlineWidth == 0 && husky.id == "husky")
         var mine = husky; mine.id = "X"; let copy = try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(mine))

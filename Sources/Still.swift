@@ -5,7 +5,7 @@ enum Still {
     static func image(_ s: Style, act: Act = .idle, t: Float = 0, heading: Float = -2.3, scale: CGFloat = 2, crop: CGRect = CGRect(x: 0, y: 0, width: 240, height: 220), shadow: Float = 1, bones: Bool = false, tweak: ((inout Pose) -> Void)? = nil) -> CGImage? {
         let w = Int(crop.width * scale), h = Int(crop.height * scale)
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let a = Animator(); a.heading = heading; a.husky = s.isHusky; a.headSize = s.head
+        let a = Animator(); a.heading = heading; a.husky = s.isRealDog; a.lab = s.isLab; a.headSize = s.head
         if act == .walk { a.gait = 1.6 } else if act == .run { a.gait = 2.6 }
         a.play(act); a.seek(t)
         c.scaleBy(x: scale, y: scale); c.translateBy(x: -crop.minX, y: -crop.minY)
@@ -85,7 +85,7 @@ enum Still {
         guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         c.setFillColor(NSColor(hex: "F4F4F2").cgColor); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
         for (n, toy) in list.enumerated() { for side in 0..<2 {
-            let a = Animator(), s = Plaything.dogs.contains(toy) ? Style.husky : Style.builtins[[1, 0, 8, 4][(n + side) % 4]]; a.husky = s.isHusky; a.heading = side == 0 ? -2.35 : -0.8; a.toys = toy; a.play(.sit); a.snap(); a.play(.play)
+            let a = Animator(), s = Plaything.dogs.contains(toy) ? Style.husky : Style.builtins[[1, 0, 8, 4][(n + side) % 4]]; a.husky = s.isRealDog; a.lab = s.isLab; a.heading = side == 0 ? -2.35 : -0.8; a.toys = toy; a.play(.sit); a.snap(); a.play(.play)
             for k in 0..<cols {
                 for _ in 0..<21 { a.step(1 / 60) }
                 let f = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time, pant: a.pant), row = (n * 2 + side) * 2 + k / 9

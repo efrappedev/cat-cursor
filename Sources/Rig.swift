@@ -79,10 +79,10 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     add(pose.chest, cr * 0.92, neckEnd, 13 * hs, .neck, k: 9, up: dorsal)
     let R = 19 * hs
     add(H(-1.5, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, .head, k: 8, up: U)
-    let husky = s.isHusky
+    let lab = s.isLab, husky = s.isRealDog
     if s.animal == .fox || s.animal == .dog {
-        let end: Float = s.animal == .fox ? 23 : husky ? 22 : 19, thick: Float = s.animal == .fox ? 3.2 : husky ? 6.4 : 7
-        add(H(8, 0, -6), 10 * hs, H(end, 0, -7), thick * hs, .muzzle, k: 5, up: U)
+        let end: Float = s.animal == .fox ? 23 : lab ? 20.2 : husky ? 22 : 19, thick: Float = s.animal == .fox ? 3.2 : lab ? 8.6 : husky ? 6.4 : 7
+        add(H(8, 0, -6), (lab ? 12 : 10) * hs, H(end, 0, -7), thick * hs, .muzzle, k: 5, up: U)
     }
     if s.animal == .bear { add(H(8, 0, -6), 9 * hs, H(15, 0, -6), 7 * hs, .muzzle, k: 3, up: U) }
 
@@ -97,6 +97,11 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
             add(mid, 7.2, tip, 3.6, .ear, k: 3, up: F, t0: 0.5, t1: 1, side: side)
         case .bear:
             add(H(-2, side * 12, 12), 7 * e, H(-3 - 4 * back, side * 14, 17), 7 * e, .ear, k: 2, up: F, side: side)
+        case .dog where lab:
+            // Set level with the brow, folded forward and hanging flat against the cheek: a soft triangle.
+            let fold = H(-3 - 4 * back, side * 19.5, 8 + 2 * back), tip = H(2.5 - 12 * back, side * (20 + 3 * back), -5 * e)
+            add(H(-3, side * 12.5, 13), 5, fold, 7.2, .ear, k: 4, up: F, t1: 0.45, side: side)
+            add(fold, 7.2, tip, 4.4 * e, .ear, k: 2, up: F, t0: 0.45, side: side)
         case .dog where !husky:
             add(H(-2, side * 13, 12), 6, H(-3 - 6 * back, side * 20, 6), 7.5 * e, .ear, k: 3, up: F, t1: 0.5, side: side)
             add(H(-3 - 6 * back, side * 20, 6), 7.5 * e, H(-2 - 12 * back, side * 21, 6 - 15 * e), 6 * e, .ear, k: 2, up: F, t0: 0.5, side: side)
@@ -135,17 +140,18 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         let n = pose.hip + V3(-hr * 0.95, 0, 4)
         add(n, 7 * s.tail, n + V3(-1, 0, 1), 7 * s.tail, s.animal == .bunny ? .white : .tail, k: 1)
     } else {
-        let n = 18, long: Float = husky ? 42 : 60, seg = long * s.tail * (1 - pose.tuck * 0.55) / Float(n)
+        let n = 18, long: Float = lab ? 45 : husky ? 42 : 60, seg = long * s.tail * (1 - pose.tuck * 0.55) / Float(n)
         for i in 0..<n {
             let dir = V3(-cos(el) * cos(sd), cos(el) * sin(sd), sin(el))
             var q = tp + dir * seg
             if !rolling { q.z = max(q.z, 4.5) }
             let t0 = Float(i) / Float(n), t1 = Float(i + 1) / Float(n)
             func rad(_ t: Float) -> Float {
+                if lab { return 4.9 - 2.5 * t * t - 0.4 * t }       // a slim round tail that only tapers near the tip
                 let thin = 5.2 - 2.2 * t
                 return thin + (s.fluff - 1) * 4.2 * sin(.pi * min(1, 0.12 + t * 0.86)) + (t == 0 ? 0.8 : 0)
             }
-            add(tp, rad(t0), q, rad(t1), .tail, k: i == 0 ? 7 : 1.5, up: V3(-1, 0, 0), t0: t0, t1: t1)
+            add(tp, rad(t0), q, rad(t1), .tail, k: i == 0 ? (lab ? 5 : 7) : lab ? 0.8 : 1.5, up: V3(-1, 0, 0), t0: t0, t1: t1)
             tp = q; tailBones.append(flat(q))
             // Curls more towards the tip, with a slow wave running down it.
             let u = Float(i) / Float(n - 1), share = 7 / Float(n) * (0.55 + 0.9 * u)
@@ -205,7 +211,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), husky ? 2 + min(1, pant) : 0)
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), husky ? (lab ? 4 : 2) + min(1, pant) : 0)
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

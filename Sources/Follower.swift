@@ -146,6 +146,7 @@ final class Follower {
         if m.leftClicks > 0 { downAt = m.p }
         if !m.left { downAt = nil; dragging = false } else if let d = downAt, hypot(m.p.x - d.x, m.p.y - d.y) > 6 { dragging = true }
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt
+        let lab = anim.lab
         let dog = anim.husky, moving = unit > 26 || err > 9 * k || (act == .sniff && idle < 0.25)
         slowFor = moving && idle < 0.25 && velocity < (act == .sniff ? 160 : 105) ? slowFor + dt : 0        // a husky puts its nose down when you creep along
         func hit(_ a: Act) { anim.play(a, restart: true); cue = a }
@@ -155,18 +156,18 @@ final class Follower {
         }
         else if m.leftClicks > 0 { anim.play(.leftPaw, restart: true); cue = .leftPaw }
         else if m.rightClicks > 0 { anim.play(.rightPaw, restart: true); cue = .rightPaw }
-        else if m.otherClicks > 0 { if dog, ballOut { fetch() } else { hit(dog ? .dig : .bothPaws) } }        // a husky fetches the ball, wherever it lies, and digs when there is none
+        else if m.otherClicks > 0 { if dog, ballOut { fetch() } else { hit(lab ? .paw : dog ? .dig : .bothPaws) } }        // a husky fetches the ball, wherever it lies, and digs when there is none
         else if dragging { anim.play(.drag) }
-        else if dog, let v = m.volume, v > 0.995 { hit(.howl) }        // all the way up: that calls for a howl
+        else if dog, !lab, let v = m.volume, v > 0.995 { hit(.howl) }        // all the way up: that calls for a howl
         else if let v = m.volume {
             anim.loudness = v
             let again = act == .meow
             anim.play(.meow, restart: true); cue = .meow
             if again { anim.step(0.13) }          // already talking: skip the pop-in
         }
-        else if act.duration != nil, !anim.finished, !(moving && [.stretch, .wake, .howl, .dig, .yawn, .tantrum].contains(act) && dist > 70 * k) { }
-        else if scrollIdle < (dog && !moving ? 1.8 : 0.32), abs(m.scroll) > 0 || act == .roll {
-            if act != .roll { cue = .roll }; anim.play(.roll)
+        else if act.duration != nil, !anim.finished, !(moving && [.stretch, .wake, .howl, .dig, .yawn, .tantrum, .paw, .beg].contains(act) && dist > 70 * k) { }
+        else if scrollIdle < (dog && !moving ? 1.8 : 0.32), abs(m.scroll) > 0 || act == .roll || act == .flop {
+            if !lab, act != .roll { cue = .roll }; anim.play(lab ? .flop : .roll)
             if m.scroll != 0 { anim.rollUntil = anim.t + 0.32 }     // a husky stays on its back for a moment when the wheel stops
         }
         else if moving {
@@ -177,7 +178,7 @@ final class Follower {
         else if act == .sleep, idle < 0.1 { anim.play(.wake) }
         else if idle > (toy == .none ? 40 : 80), allowSleep {
             if dog, !yawned, act != .sleep { yawned = true; hit(.yawn) }
-            else if dog, act == .sleep, !sulked, anim.t > 18, calm > 20 { sulked = true; hit(.tantrum) }     // enough of being ignored! Once, and then it sleeps until the mouse moves
+            else if dog, act == .sleep, !sulked, anim.t > 18, calm > 20 { sulked = true; hit(lab ? .beg : .tantrum) }     // enough of being ignored! Once, and then it sleeps until the mouse moves
             else { anim.play(.sleep) }
         }
         else if toy != .none, calm > playFrom {

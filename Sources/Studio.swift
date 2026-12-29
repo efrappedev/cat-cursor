@@ -89,6 +89,7 @@ enum Thumbs {
 
 struct Studio: View {
     @ObservedObject var model: Model
+    @StateObject private var slider = Slider()
     @StateObject var stage = Stage()
     @State var tab = CommandLine.arguments.contains("--cursortab") ? 5 : 0
     @State private var confirmDelete: Style?
@@ -127,21 +128,27 @@ struct Studio: View {
         }
         .frame(minWidth: 860, minHeight: 690).background(model.look.page).preferredColorScheme(.light).tint(model.look.accent)
         .onChange(of: model.toy) { _, n in if n != .none { play(.play) } }      // show it at once
-        .onChange(of: model.current.isHusky) { _, _ in if stage.act == .play || Self.dogs.contains(stage.act) || Self.others.contains(stage.act) { play(.idle) } }
+        .onChange(of: model.current.isHusky ? 1 : model.current.isLab ? 2 : 0) { _, _ in if stage.act == .play || Self.dogs.contains(stage.act) || Self.others.contains(stage.act) || Self.labs.contains(stage.act) { play(.idle) } }
         .confirmationDialog(L("delete.ask", ["name": confirmDelete?.name ?? ""]), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(L("delete.title"), role: .destructive) { if let s = confirmDelete { model.remove(s) }; confirmDelete = nil }
         } message: { Text(L("delete.warning")) }
     }
 
     private static let dogs: [Act] = [.scratch, .howl, .dig, .sniff, .yawn, .tantrum], others: [Act] = [.purr, .roll, .bothPaws]
-    private func play(_ a: Act) { stage.toys = model.toy.fitting(husky: model.current.isHusky); stage.play(a) }
+    private static let labs: [Act] = [.paw, .beg, .flop]
+    private func play(_ a: Act) { stage.toys = model.toy.fitting(husky: model.current.isRealDog); stage.play(a) }
     /// A husky has moves of its own, and does without some of the others'.
     private var moves: some View {
-        let husky = model.current.isHusky, list = Act.allCases.filter { !(husky ? Self.others : Self.dogs).contains($0) }
+        let husky = model.current.isHusky, lab = model.current.isLab, list = Act.allCases.filter { a in
+            if lab { return ![Act.dig, .howl, .tantrum, .roll, .purr, .bothPaws].contains(a) }
+            return !Self.labs.contains(a) && !(husky ? Self.others : Self.dogs).contains(a)
+        }
         return Flow {
             ForEach(list) { a in Button(a.label) { play(a); model.sound(a) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) }
             if husky {
                 Button(L("move.playDead")) { play(.roll); model.sound(.roll) }.buttonStyle(Pill(look: model.look, on: stage.act == .roll))
+            }
+            if model.current.isRealDog {
                 Button(L("menu.ballThrow")) { model.throwBall?() }.buttonStyle(Pill(look: model.look))
             }
         }
@@ -190,9 +197,10 @@ struct Studio: View {
                                 .background(RoundedRectangle(cornerRadius: 12).fill(s.id == model.selected ? model.look.accent : model.look.card)).contentShape(Rectangle())
                             }.buttonStyle(.plain).id(s.id).accessibilityLabel(s.title).accessibilityAddTraits(s.id == model.selected ? .isSelected : [])
                         }
-                    }.padding(.horizontal, 20).padding(.bottom, 16)
-                }.onAppear { let first = CommandLine.arguments.contains("--film") ? "voltpaw" : model.selected; DispatchQueue.main.async { sc.scrollTo(first, anchor: .center) } }
-                .onChange(of: model.selected) { _, n in withAnimation { sc.scrollTo(n, anchor: .center) } }
+                    }.padding(.horizontal, 20).padding(.bottom, 16).slides(slider)
+                }.overlay { Arrows(slider: slider, look: model.look, side: 34).padding(.bottom, 16) }
+                .onAppear { let first = CommandLine.arguments.contains("--film") ? "voltpaw" : model.selected; DispatchQueue.main.async { sc.scrollTo(first, anchor: .center) } }
+                .onChange(of: model.selected) { _, n in DispatchQueue.main.async { let all = model.custom.reversed() + Style.builtins; if let i = all.firstIndex(where: { $0.id == n }) { slider.show(i, of: all.count, pitch: 94) } } }
             }
         }
     }
@@ -288,11 +296,11 @@ struct CursorSettings: View {
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
     private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
     private var toys: [Tiles.Item] {
-        let husky = model.current.isHusky, now = model.toy.fitting(husky: husky)
+        let husky = model.current.isRealDog, now = model.toy.fitting(husky: husky)
         return Plaything.allCases.filter { $0.fits(husky: husky) }.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46, husky: husky), on: k == now, pick: { model.toy = k }) }
     }
     private var reacts: String {
-        let keys = model.current.isHusky ? ["click", "drag", "wheelDog", "slowDog", "scrollDog", "volumeDog", "gentleDog", "hard", "opening", "aloneDog"] : ["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"]
+        let keys = model.current.isLab ? ["click", "drag", "wheelLab", "slowDog", "scrollLab", "volumeLab", "gentleDog", "hard", "opening", "aloneLab"] : model.current.isHusky ? ["click", "drag", "wheelDog", "slowDog", "scrollDog", "volumeDog", "gentleDog", "hard", "opening", "aloneDog"] : ["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"]
         return keys.map { L("reacts.\($0)") }.joined(separator: "\n")
     }
     var body: some View {

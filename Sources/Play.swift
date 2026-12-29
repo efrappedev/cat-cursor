@@ -277,6 +277,7 @@ private struct Ears: Shape {
 }
 struct CatMenu: View {
     @ObservedObject var model: Model
+    @StateObject private var slider = Slider()
     var yarnOut: Bool, throwYarn: () -> Void, customize: () -> Void, quit: () -> Void
     static let edge: CGFloat = 18                                  // room for the shadow
     var body: some View {
@@ -300,12 +301,13 @@ struct CatMenu: View {
                                 Button { model.selected = x.id } label: { Image(nsImage: Thumbs.image(x)).resizable().frame(width: 50, height: 50).padding(3).background(RoundedRectangle(cornerRadius: 14).fill(x.id == model.selected ? look.accent.opacity(0.4) : .black.opacity(0.05))) }
                                     .buttonStyle(.plain).id(x.id).help(x.title).accessibilityLabel(x.title).accessibilityAddTraits(x.id == model.selected ? .isSelected : [])
                             }
-                        }.padding(.horizontal, 16)
-                    }.onAppear { sc.scrollTo(model.selected, anchor: .center) }
+                        }.padding(.horizontal, 16).slides(slider)
+                    }.overlay { Arrows(slider: slider, look: look, side: 26) }
+                    .onAppear { sc.scrollTo(model.selected, anchor: .center) }
                 }
                 Group {
                     Button(action: throwYarn) {
-                        HStack(spacing: 10) { Ball(color: model.current.isHusky ? .hex("C9DE3C") : look == .yarn ? .hex("F3CB57") : Look.yarn.accent, side: 32); Text(L((model.current.isHusky ? "menu.ball" : "menu.yarn") + (yarnOut ? "Away" : "Throw"))).font(.system(size: 13.5, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 0) }
+                        HStack(spacing: 10) { Ball(color: model.current.isRealDog ? .hex("C9DE3C") : look == .yarn ? .hex("F3CB57") : Look.yarn.accent, side: 32); Text(L((model.current.isRealDog ? "menu.ball" : "menu.yarn") + (yarnOut ? "Away" : "Throw"))).font(.system(size: 13.5, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 0) }
                             .padding(.horizontal, 12).frame(height: 48).background(RoundedRectangle(cornerRadius: 15).fill(look.accent)).foregroundStyle(look.ink).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(!model.enabled).opacity(model.enabled ? 1 : 0.45)
                     PlaySlider(label: L("cursor.size"), part: .size, look: look, style: s, range: 36...150, value: $model.size)

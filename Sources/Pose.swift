@@ -11,7 +11,7 @@ func frac(_ x: Float) -> Float { x - floor(x) }
 func wrapAngle(_ a: Float) -> Float { var x = a.truncatingRemainder(dividingBy: 2 * .pi); if x > .pi { x -= 2 * .pi }; if x < -.pi { x += 2 * .pi }; return x }
 
 enum Act: String, CaseIterable, Identifiable {
-    case idle, walk, run, sit, loading, sleep, wake, leftPaw, rightPaw, bothPaws, drag, fall, purr, scratch, howl, dig, sniff, yawn, tantrum, stretch, meow, roll, play
+    case idle, walk, run, sit, loading, sleep, wake, leftPaw, rightPaw, bothPaws, drag, fall, purr, scratch, howl, dig, sniff, yawn, tantrum, stretch, meow, roll, play, paw, beg, flop
     var id: String { rawValue }
     var label: String {
         L("move.\(rawValue)")
@@ -21,6 +21,8 @@ enum Act: String, CaseIterable, Identifiable {
         switch self {
         case .leftPaw, .rightPaw: return 0.42
         case .bothPaws: return 0.5
+        case .paw: return 2.6
+        case .beg: return 3.8
         case .fall: return 2.6
         case .purr: return 2.0
         case .scratch: return 2.8
@@ -101,6 +103,7 @@ final class Animator {
     var toys = Plaything.yarn        // what it may play with
     private(set) var toy = Plaything.yarn, toyTime: Float = 0, toyShow: Float = 0      // the toy in use; it pops in, and shrinks away when play stops
 
+    var lab = false                  // a labrador: a dog too, with a straight tail and tricks of its own
     var husky = false                // pants, barks twice and curls its tail
     var rollUntil: Float = 0         // a husky rolls until then and stays on its back, playing dead
     private var dead: Bool { husky && act == .roll && t > rollUntil + 0.15 }
@@ -116,14 +119,16 @@ final class Animator {
         let s = t - Animator.dreamsAfter
         return smooth((s - 1.2) / 0.5) * smooth((sin(s * 1.5) + 0.25) / 0.4)
     }
-    enum Trick { case none, tilt, scratch, shake }
+    enum Trick { case none, tilt, scratch, shake, paw }
     /// What a husky does by itself inside the moves every animal has. Follows the clock of the move, so nothing else needs to know.
     var trick: Trick { husky ? trickAt.trick : .none }
     private var trickAt: (trick: Trick, at: Float, length: Float) {
         if reach || carry { return (.none, 0, 0) }
+        if lab, act == .paw { return (.paw, t, 2.6) }
         let s = act == .sit ? t.truncatingRemainder(dividingBy: 10) : t
         func during(_ a: Act, _ from: Float, _ to: Float) -> Bool { act == a && s >= from && s < to }
         if during(.idle, 2.2, 4.6) { return (.tilt, s - 2.2, 2.4) }
+        if lab, during(.sit, 1.2, 3.8) { return (.paw, s - 1.2, 2.6) }
         if during(.sit, 1.2, 3.6) { return (.tilt, s - 1.2, 2.4) }
         if during(.sit, 5, 7.2) { return (.scratch, s - 5, 2.2) }
         if during(.scratch, 0.15, 2.4) { return (.scratch, s - 0.15, 2.25) }
@@ -161,6 +166,7 @@ final class Animator {
         // While the button is held, freeze the tap at the moment of contact.
         if held, act == .leftPaw || act == .rightPaw || act == .bothPaws, t > 0.16 { t = 0.16 } else { t += dt }
         if held, act == .dig, t > 1.15 { t -= 2 / Animator.strokes }       // digs on while the wheel is held down
+        if held, act == .paw, t > 1.8 { t -= 2 * .pi / 8 }       // keeps the paw up while the wheel is held
         if let d, t > d { t = d }
         if act == .play { toyTime = t }
         if carry { toy = .ball; toyTime = 4; toyShow = 1 }
@@ -176,7 +182,7 @@ final class Animator {
         var rate: Float
         switch act {
         case .leftPaw, .rightPaw, .bothPaws: rate = 46
-        case .walk, .run, .drag, .roll, .sniff, .tantrum: rate = 34
+        case .walk, .run, .drag, .roll, .sniff, .tantrum, .flop: rate = 34
         case .dig: rate = 48
         case .sleep where husky && t > Animator.dreamsAfter + 1.2: rate = 28
         case .sleep, .sit, .loading: rate = 11
@@ -200,6 +206,8 @@ final class Animator {
         if trick == .scratch { return .happy }
         if trick == .shake || dead { return .closed }
         switch act {
+        case .beg: return .open
+        case .flop: return t > 1 ? .happy : .open
         case .howl: return t > 0.25 && t < 3.55 ? .closed : .open
         case .yawn: return t > 0.35 && t < 1.6 ? .closed : .open
         case .tantrum: return Animator.talk(t) > 0.25 ? .closed : .open
@@ -238,8 +246,8 @@ final class Animator {
             p.tailUp += sin(time * 1.7) * 0.14; p.tailCurl += sin(time * 1.7 - 0.9) * 0.1; p.tailSide = sin(time * 1.1) * 0.3
         case .walk, .sniff: walk(&p)
         case .run: run(&p)
-        case .sit, .scratch, .howl, .yawn, .tantrum: sit(&p)
-        case .dig: break
+        case .sit, .scratch, .howl, .yawn, .tantrum, .paw, .beg: sit(&p)
+        case .dig, .flop: break
         case .play: toy.pose(&p, t)
         case .loading:
             sit(&p)
@@ -304,7 +312,7 @@ final class Animator {
         // At rest, look towards the person at the screen, and keep the resting tail on the visible side.
         let look = wrapAngle(-.pi / 2 - heading)
         switch act {
-        case .sit, .scratch, .howl, .yawn, .tantrum, .loading, .sleep: p.headYaw = max(-0.5, min(0.5, look)); p.tailSide *= viewSide; p.tailSideCurl *= viewSide
+        case .sit, .scratch, .howl, .yawn, .tantrum, .paw, .beg, .loading, .sleep: p.headYaw = max(-0.5, min(0.5, look)); p.tailSide *= viewSide; p.tailSideCurl *= viewSide
         case .idle: p.headYaw = max(-0.25, min(0.25, look))
         default: break
         }
@@ -337,18 +345,35 @@ final class Animator {
         let glad = act == .meow || act == .purr || act == .play, q = viewSide, two: Float = 2 * .pi
         if act == .meow { let k = Animator.bark(t), more = k - p.mouth; p.head.z += 3 * more; p.headPitch += 0.3 * more; p.mouth = k }
         else if pants { let k = sin(time * 8); p.mouth = 0.30 + 0.10 * k; p.squash += 0.012 * k }
-        let seated = [Act.sit, .scratch, .howl, .yawn].contains(act)
+        let seated = [Act.sit, .scratch, .howl, .yawn, .paw, .beg].contains(act)
         if glad || seated || act == .idle || act == .wake || act == .walk {
             p.tailUp = 0.75; p.tailCurl = 0.42; p.tailSide = sin(time * (glad ? 9 : 4)) * (act == .walk ? 0.2 : 0.38); p.tailSideCurl = 0
         }
         if seated { p.tailUp = 0.45; p.tailCurl = 0.26; p.tailSide += 0.75 * q }      // beside the dog, not behind its back
 
+        if lab {                // carries its tail straight out behind, and it is never quite still
+            if glad || act == .idle || act == .wake || act == .walk { p.tailUp = glad ? 0.42 : 0.28; p.tailCurl = 0.05; p.tailSide = sin(time * (glad ? 13 : act == .walk ? 7 : 5)) * (glad ? 0.75 : 0.42); p.tailSideCurl = 0.10 * sin(time * (glad ? 13 : 5) - 0.9) }
+            if act == .run { p.tailUp = 0.30 + 0.10 * cos(phase * two); p.tailCurl = 0.03 }
+            if seated { p.tailUp = -0.05; p.tailCurl = 0.03; p.tailSide = 0.95 * q + 0.42 * sin(time * 8); p.tailSideCurl = 0.10 * sin(time * 8 - 0.9) }     // sweeps the floor
+        }
         let rest = Pose()
         switch act {
+        case .beg:   // sits up on its haunches and begs, paws dangling
+            let k = smooth(t / 0.4) * (1 - smooth((t - 3.4) / 0.4)), b = sin(t * 9) * k, sway = sin(t * 3.1) * k
+            p.hip = simd_mix(p.hip, V3(-6, 0, 18), V3(repeating: k)); p.chest = simd_mix(p.chest, V3(-3, 1.2 * sway, 46), V3(repeating: k)); p.head = simd_mix(p.head, V3(3, 2 * sway, 72), V3(repeating: k))
+            p.fl = simd_mix(p.fl, V3(13, 7, 42 + 3 * b), V3(repeating: k)); p.fr = simd_mix(p.fr, V3(13, -7, 42 - 3 * b), V3(repeating: k))
+            p.headPitch = 0.24 + 0.14 * k; p.headRoll = 0.20 * sway; p.earBack = 0.12 * k; p.mouth = 0.10 + 0.05 * b
+        case .flop:        // flops down flat, hind legs straight out behind: the "sploot"
+            let k = smooth(t / 0.45), b = sin(time * 2.2), on = V3(repeating: k)
+            p = rest
+            p.hip = simd_mix(rest.hip, V3(-16, 0, 12.5 + 0.4 * b), on); p.chest = simd_mix(rest.chest, V3(11, 0, 14 + 0.5 * b), on); p.head = simd_mix(rest.head, V3(27, 0, 25 + 0.7 * b), on)
+            p.fl = simd_mix(rest.fl, V3(33, 9, 5), on); p.fr = simd_mix(rest.fr, V3(33, -9, 5), on); p.hl = simd_mix(rest.hl, V3(-37, 11, 5), on); p.hr = simd_mix(rest.hr, V3(-37, -11, 5), on)
+            p.headPitch = 0.24 - 0.16 * k; p.headYaw = 0.25 * q * k; p.headRoll = 0.10 * q * k; p.mouth = 0.26 + 0.06 * sin(time * 8)
+            p.tailBase = V3(-12, 0, mix(7, 0, k)); p.tailUp = 0.05; p.tailCurl = 0.03; p.tailSide = 0.55 * sin(time * 9); p.tailSideCurl = 0
         case .purr:             // petted: a dog does not purr or turn around, it stands still and wags its tail so hard that the hips go along
             let w = sin(time * 15), late = sin(time * 15 - 0.8)
             p.fl = rest.fl; p.fr = rest.fr; p.hl = rest.hl; p.hr = rest.hr
-            p.hip.y = 5.5 * w; p.chest.y = -1.8 * w; p.head.y = -1.5 * w; p.headRoll = 0.07 * w; p.headPitch = 0.30; p.earBack = 0.35; p.tailSide = 0.95 * late; p.tailUp = 0.7
+            p.hip.y = 5.5 * w; p.chest.y = -1.8 * w; p.head.y = -1.5 * w; p.headRoll = 0.07 * w; p.headPitch = 0.30; p.earBack = 0.35; p.tailSide = 0.95 * late; p.tailUp = lab ? 0.40 : 0.7; if lab { p.hip.y *= 1.35; p.chest.y *= 1.6 }
         case .howl:             // nose to the sky, ears laid back, and one long note
             let k = smooth(t / 0.4) * (1 - smooth((t - 3.4) / 0.4)), sing = k * sin(t * 24)
             p.head.x -= 6 * k; p.head.z += 1.5 * k + 0.3 * sing; p.chest.z += 1.5 * k; p.headPitch += 0.95 * k; p.headYaw *= 1 - 0.3 * k
@@ -363,12 +388,12 @@ final class Animator {
                 return simd_mix(V3(30, y, 5), V3(forward, y, 5 + 17 * up), V3(repeating: on))
             }
             p.fl = paw(t * s, 6); p.fr = paw(t * s + 0.5, -6)
-            p.tailUp = 1; p.tailCurl = 0.35; p.tailSide = 0.5 * sin(time * 14)
+            p.tailUp = lab ? 0.75 : 1; p.tailCurl = lab ? 0.04 : 0.35; p.tailSide = 0.5 * sin(time * 14)
         case .sniff:            // follows a trail
             let nose = sin(time * 34), sway = sin(time * 2.1)
             p.hip.z += 1; p.chest.z -= 7; p.chest.x += 2; p.head = V3(p.head.x + 9, 5 * sway, 33 + 0.6 * nose)
             p.headPitch = -0.55 + 0.03 * nose; p.headYaw = 0.22 * sway; p.earBack = -0.08; p.mouth = 0
-            p.tailUp = 0.8; p.tailCurl = 0.38; p.tailSide = 0.35 * sin(time * 6)
+            p.tailUp = lab ? 0.42 : 0.8; p.tailCurl = lab ? 0.03 : 0.38; p.tailSide = 0.35 * sin(time * 6)
         case .yawn:             // leans back, opens wide, curls up at the end and licks its lips
             let k = smooth((t - 0.15) / 0.55) * (1 - smooth((t - 1.35) / 0.3)), lick: Float = t > 1.6 ? max(0, sin((t - 1.6) * 5 * .pi)) : 0
             p.head.x -= 3 * k; p.head.z += 2.5 * k; p.chest.z += 1.5 * k; p.headPitch += 0.42 * k; p.headRoll = 0.12 * k * q; p.headYaw *= 1 - 0.35 * k
@@ -407,6 +432,10 @@ final class Animator {
         case .none: break
         case .tilt:             // "what is that?": first one way, then the other
             p.headRoll = (now.at < now.length * 0.5 ? 0.5 : -0.5) * q; p.head.y -= p.headRoll * 5; p.headPitch += 0.08; p.earBack = -0.12
+        case .paw:              // "shake hands": lifts the paw nearest to you, holds it out, and lets you shake it
+            let k = smooth(now.at / 0.35) * (1 - smooth((now.at - now.length + 0.35) / 0.35)), up = sin(now.at * 8) * k, to = V3(repeating: k)
+            if q > 0 { p.fl = simd_mix(p.fl, V3(29, 13, 33 + 4 * up), to) } else { p.fr = simd_mix(p.fr, V3(29, -13, 33 + 4 * up), to) }
+            p.chest.y -= 2.5 * q * k; p.head.y -= 2 * q * k; p.headRoll = 0.16 * q * k; p.headPitch += 0.05 * k; p.earBack = -0.05 * k; p.mouth = 0.22
         case .scratch:          // the hind leg nearest to you goes for the ear
             // Leans on the other haunch with both front paws planted wide, and brings the ear down to the paw. The knee sticks out, see leg() in the rig.
             let beat = sin(now.at * 30)
