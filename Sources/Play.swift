@@ -339,9 +339,11 @@ final class MenuPanel: NSPanel {
         let r = b.window?.convertToScreen(b.convert(b.bounds, to: nil)) ?? .zero; if holding(CGPoint(x: r.midX, y: r.midY)) != nil { return r }
         let m = NSEvent.mouseLocation, s = (holding(m) ?? NSScreen.main)?.visibleFrame ?? .zero; return CGRect(x: m.x - 14, y: s.maxY, width: 28, height: 24)
     }
+    /// On whole points: from a place in between, macOS makes the window a point larger.
+    static func whole(_ r: CGRect) -> CGRect { CGRect(x: r.minX.rounded(), y: r.minY.rounded(), width: r.width.rounded(.up), height: r.height.rounded(.up)) }
     init<V: View>(_ v: V, under b: NSStatusBarButton, gone: @escaping () -> Void) {
         let h = NSHostingView(rootView: v), z = h.fittingSize, at = MenuPanel.place(b), s = MenuPanel.screen(at)
-        super.init(contentRect: CGRect(x: max(s.minX - 8, min(s.maxX - z.width + 8, at.midX - z.width / 2)), y: min(at.minY, s.maxY) - z.height + CatMenu.edge - 3, width: z.width, height: z.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init(contentRect: MenuPanel.whole(CGRect(x: max(s.minX - 8, min(s.maxX - z.width + 8, at.midX - z.width / 2)), y: min(at.minY, s.maxY) - z.height + CatMenu.edge - 3, width: z.width, height: z.height)), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         self.gone = gone; contentView = h; isOpaque = false; backgroundColor = .clear; hasShadow = false; level = .popUpMenu; isReleasedWhenClosed = false; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in if !at.contains(NSEvent.mouseLocation) { self?.close() } }) { eyes.append(m) }

@@ -131,6 +131,7 @@ enum SelfTest {
                 }
                 var gone = 0; let bar = NSStatusBar.system.statusItem(withLength: 24); var p: MenuPanel? = bar.button.map { MenuPanel(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), under: $0) { gone += 1 } }
                 let z = p?.frame.size ?? .zero; check("the menu has a size and can take keys", z.width == 336 && z.height > 400 && z.height < 620 && p?.canBecomeKey == true, "\(z)")
+                check("the menu keeps its size wherever the icon is", [100, 100.25, 100.5, 100.75].allSatisfy { NSPanel(contentRect: MenuPanel.whole(CGRect(x: $0, y: $0, width: 336, height: 476)), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false).frame.size == CGSize(width: 336, height: 476) })
                 p?.close(); p?.close(); check("the menu closes once", gone == 1, "\(gone)"); p = nil; NSStatusBar.system.removeStatusItem(bar)
             }
             Lang.use("en")
