@@ -35,6 +35,10 @@ jobs:
           Get-ChildItem $s -Recurse -Filter *.txt | Get-Content | Where-Object { $_ }
           if (Test-Path "$env:TEMP/catcursor-error.txt") { Get-Content "$env:TEMP/catcursor-error.txt" }
           Get-ChildItem ../settings -Recurse -Filter errors.txt | Get-Content
+          # Names what failed on the run's own page, so nobody has to open the log.
+          $said = @(Get-ChildItem $s -Recurse -Filter *.txt | ForEach-Object { $f = $_.Directory.Name + '/' + $_.Name; Get-Content $_.FullName | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { "$f $_" } })
+          if (Test-Path "$env:TEMP/catcursor-error.txt") { $said += (Get-Content "$env:TEMP/catcursor-error.txt" -TotalCount 12) -join ' | ' }
+          if ($said) { '::error title=Tests::' + (($said | Select-Object -First 40) -join '%0A') }
           exit $bad
       - name: Start it for real, then kill it
         run: |
